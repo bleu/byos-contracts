@@ -44,6 +44,12 @@ interface ITrampoline {
   event Executed(bytes32 indexed _orderUidHash, uint256 _delta, uint256 _floor, uint256 _ceiling);
 
   /**
+   * @notice The sub-solver has permanently cancelled an unused nonce on this instance
+   * @param _nonce The nonce that is no longer executable
+   */
+  event NonceCancelled(uint256 indexed _nonce);
+
+  /**
    * @notice The sub-solver has claimed residue from its instance (ADR-0008)
    * @param _token The claimed token (BUY_ETH_ADDRESS for native ETH)
    * @param _amount The full balance transferred out
@@ -83,7 +89,8 @@ interface ITrampoline {
    * lower, the gap between quoteBuyAmount and the actual delivery is charged against
    * the sub-solver's escrow (and over-delivery above quoteBuyAmount is credited back).
    * @param validUntil Timestamp after which the proposal is no longer executable
-   * @param nonce Sub-solver-chosen value distinguishing otherwise identical proposals
+   * @param nonce Unordered sub-solver-chosen value; execution or cancellation invalidates
+   * every proposal sharing this nonce on the instance. Use fresh nonces for replacements.
    */
   struct Proposal {
     bytes32 orderUidHash;
@@ -117,7 +124,7 @@ interface ITrampoline {
   error Trampoline_ProposalExpired();
 
   /**
-   * @notice Throws if the proposal's nonce has already been used
+   * @notice Throws if the proposal's nonce has already been executed or cancelled
    */
   error Trampoline_NonceAlreadyUsed();
 
@@ -135,7 +142,7 @@ interface ITrampoline {
   error Trampoline_FloorNotMet(uint256 _delta, uint256 _floor);
 
   /**
-   * @notice Throws if claim was called by someone else than the sub-solver
+   * @notice Throws if cancellation or claim was called by someone else than the sub-solver
    */
   error Trampoline_OnlySubSolver();
 
@@ -178,9 +185,9 @@ interface ITrampoline {
   function ESCROW() external view returns (address _escrow);
 
   /**
-   * @notice Returns whether a nonce has already been consumed by a prior execution
+   * @notice Returns whether a nonce has already been executed or cancelled on this instance
    * @param _nonce The nonce value to check
-   * @return _used True if the nonce has been consumed
+   * @return _used True if the nonce is permanently unavailable for execution
    */
   function noncesUsed(
     uint256 _nonce
@@ -214,6 +221,20 @@ interface ITrampoline {
     Proposal calldata _proposal,
     Interaction[] calldata _interactions,
     bytes calldata _signature
+  ) external;
+
+  /**
+   * @notice Permanently cancels the supplied nonces on this instance
+   * @dev Callable only by SUB_SOLVER, including contract sub-solvers calling directly.
+   * Each previously unused nonce is marked in noncesUsed and emits NonceCancelled.
+   * Empty batches, duplicates, and already executed or cancelled nonces are no-ops.
+   * Cancels every proposal sharing a nonce, even if not yet signed or submitted;
+   * other nonces for the same order remain executable. Cancellation cannot undo a
+   * successful execution and may revert an in-flight settlement if it lands first.
+   * @param _nonces The unordered nonce values to invalidate
+   */
+  function cancelNonces(
+    uint256[] calldata _nonces
   ) external;
 
   /**

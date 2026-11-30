@@ -27,7 +27,7 @@ contract Trampoline is ITrampoline {
   address public immutable ESCROW;
 
   /// @inheritdoc ITrampoline
-  mapping(uint256 => bool) public noncesUsed;
+  mapping(uint256 _nonce => bool _used) public noncesUsed;
 
   /**
    * @notice Wires the instance to its sub-solver, the settlement contract, the
@@ -99,6 +99,21 @@ contract Trampoline is ITrampoline {
     if (_delta < _proposal.minBuyAmount) revert Trampoline_FloorNotMet(_delta, _proposal.minBuyAmount);
 
     emit Executed(_proposal.orderUidHash, _delta, _proposal.minBuyAmount, _proposal.quoteBuyAmount);
+  }
+
+  /// @inheritdoc ITrampoline
+  function cancelNonces(
+    uint256[] calldata _nonces
+  ) external {
+    if (msg.sender != SUB_SOLVER) revert Trampoline_OnlySubSolver();
+
+    for (uint256 _i = 0; _i < _nonces.length; ++_i) {
+      uint256 _nonce = _nonces[_i];
+      if (noncesUsed[_nonce]) continue;
+
+      noncesUsed[_nonce] = true;
+      emit NonceCancelled(_nonce);
+    }
   }
 
   /// @dev Verifies the sub-solver's EIP-712 signature over the proposal and

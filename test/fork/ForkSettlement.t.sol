@@ -265,6 +265,42 @@ contract ForkSettlementTest is Test {
     assertEq(USDC.balanceOf(address(trampoline)), 0);
   }
 
+  function test_fork_cancelled_nonce_reverts_settlement_and_rolls_back_transfer() public onlyFork {
+    uint256 sellAmount = 1 ether;
+    vm.deal(address(this), sellAmount);
+    WETH.deposit{value: sellAmount}();
+    assertTrue(WETH.transfer(address(SETTLEMENT), sellAmount));
+    uint256 settlementBalance = WETH.balanceOf(address(SETTLEMENT));
+    SignedProposal memory prop =
+      _signProposal(address(WETH), address(USDC), sellAmount, 1, new ITrampoline.Interaction[](0));
+
+    uint256[] memory nonces = new uint256[](1);
+    nonces[0] = prop.data.nonce;
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.NonceCancelled(prop.data.nonce);
+    vm.prank(subSolver);
+    trampoline.cancelNonces(nonces);
+
+    ITrampoline.Interaction[][3] memory interactions;
+    interactions[1] = new ITrampoline.Interaction[](2);
+    interactions[1][0] = ITrampoline.Interaction({
+      target: address(WETH), value: 0, callData: abi.encodeCall(IERC20.transfer, (address(trampoline), sellAmount))
+    });
+    interactions[1][1] = ITrampoline.Interaction({
+      target: address(trampoline),
+      value: 0,
+      callData: abi.encodeCall(ITrampoline.execute, (prop.data, prop.route, prop.signature))
+    });
+
+    vm.expectRevert(ITrampoline.Trampoline_NonceAlreadyUsed.selector);
+    vm.prank(solver, solver);
+    SETTLEMENT.settle(new address[](0), new uint256[](0), new GPv2TradeData[](0), interactions);
+
+    assertEq(WETH.balanceOf(address(SETTLEMENT)), settlementBalance);
+    assertEq(WETH.balanceOf(address(trampoline)), 0);
+    assertTrue(trampoline.noncesUsed(prop.data.nonce));
+  }
+
   function test_fork_replayed_proposal_by_second_solver_reverts() public onlyFork {
     // COW-1151: after BYOS settles, the proposal's signature and route are public
     // calldata. A rival allow-listed solver carries the same execute in its own

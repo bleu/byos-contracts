@@ -565,6 +565,252 @@ contract TrampolineTest is Test {
     trampoline.execute(proposal, route, signature);
   }
 
+  // --- Nonce cancellation (ADR-0010) ---
+
+  function testFuzz_cancel_nonces_blocks_signed_proposal(
+    uint256 _nonce
+  ) public {
+    ITrampoline.Proposal memory proposal = _proposal();
+    proposal.nonce = _nonce;
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    sellToken.mint(address(trampoline), SELL_AMOUNT);
+    uint256[] memory nonces = new uint256[](1);
+    nonces[0] = _nonce;
+
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.NonceCancelled(_nonce);
+    vm.prank(subSolver);
+    trampoline.cancelNonces(nonces);
+
+    assertTrue(trampoline.noncesUsed(_nonce));
+    vm.expectRevert(ITrampoline.Trampoline_NonceAlreadyUsed.selector);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+    assertEq(sellToken.balanceOf(address(trampoline)), SELL_AMOUNT);
+    assertEq(buyToken.balanceOf(settlement), 0);
+    assertEq(sellToken.allowance(address(trampoline), address(router)), 0);
+  }
+
+  function test_cancel_nonces_batch_emits_once_per_new_nonce() public {
+    uint256[] memory nonces = new uint256[](4);
+    nonces[0] = 0;
+    nonces[1] = type(uint256).max;
+    nonces[2] = 0;
+    nonces[3] = 42;
+
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.NonceCancelled(0);
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.NonceCancelled(type(uint256).max);
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.NonceCancelled(42);
+    vm.recordLogs();
+    vm.prank(subSolver);
+    trampoline.cancelNonces(nonces);
+
+    assertEq(vm.getRecordedLogs().length, 3);
+    assertTrue(trampoline.noncesUsed(0));
+    assertTrue(trampoline.noncesUsed(type(uint256).max));
+    assertTrue(trampoline.noncesUsed(42));
+    assertFalse(trampoline.noncesUsed(1));
+
+    vm.recordLogs();
+    vm.prank(subSolver);
+    trampoline.cancelNonces(nonces);
+    assertEq(vm.getRecordedLogs().length, 0);
+    assertTrue(trampoline.noncesUsed(42));
+  }
+
+  function test_cancel_nonces_empty_batch_is_noop() public {
+    vm.recordLogs();
+    vm.prank(subSolver);
+    trampoline.cancelNonces(new uint256[](0));
+
+    assertEq(vm.getRecordedLogs().length, 0);
+    assertFalse(trampoline.noncesUsed(0));
+  }
+
+  function testFuzz_cancel_nonces_reverts_when_caller_not_sub_solver(
+    address _caller
+  ) public {
+    vm.assume(_caller != subSolver);
+    uint256[] memory nonces = new uint256[](1);
+    nonces[0] = 42;
+
+    vm.expectRevert(ITrampoline.Trampoline_OnlySubSolver.selector);
+    vm.prank(_caller);
+    trampoline.cancelNonces(nonces);
+
+    assertFalse(trampoline.noncesUsed(42));
+  }
+
+  function test_cancel_nonces_unauthorized_empty_batch_reverts() public {
+    vm.expectRevert(ITrampoline.Trampoline_OnlySubSolver.selector);
+    vm.prank(submitter);
+    trampoline.cancelNonces(new uint256[](0));
+  }
+
+  function test_cancel_nonces_before_signing_blocks_future_proposal() public {
+    uint256[] memory nonces = new uint256[](1);
+    nonces[0] = 0;
+    vm.prank(subSolver);
+    trampoline.cancelNonces(nonces);
+
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+
+    vm.expectRevert(ITrampoline.Trampoline_NonceAlreadyUsed.selector);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+  }
+
+  function test_cancel_nonces_blocks_different_orders_sharing_nonce() public {
+    uint256[] memory nonces = new uint256[](1);
+    nonces[0] = 0;
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Proposal memory proposal2 = _proposal();
+    proposal2.orderUidHash = keccak256('other-order-uid');
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    bytes memory signature2 = _sign(subSolverKey, proposal2, route);
+
+    vm.prank(subSolver);
+    trampoline.cancelNonces(nonces);
+
+    vm.expectRevert(ITrampoline.Trampoline_NonceAlreadyUsed.selector);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+    vm.expectRevert(ITrampoline.Trampoline_NonceAlreadyUsed.selector);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal2, route, signature2);
+  }
+
+  function test_cancel_nonces_allows_fresh_nonce_for_same_order() public {
+    uint256[] memory nonces = new uint256[](1);
+    nonces[0] = 0;
+    vm.prank(subSolver);
+    trampoline.cancelNonces(nonces);
+
+    ITrampoline.Proposal memory proposal = _proposal();
+    proposal.nonce = 1;
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    sellToken.mint(address(trampoline), SELL_AMOUNT);
+
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.Executed(proposal.orderUidHash, BUY_AMOUNT, BUY_AMOUNT, BUY_AMOUNT);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+
+    assertEq(buyToken.balanceOf(settlement), BUY_AMOUNT);
+    assertTrue(trampoline.noncesUsed(0));
+    assertTrue(trampoline.noncesUsed(1));
+  }
+
+  function test_cancel_nonces_does_not_affect_other_sub_solver_instance() public {
+    (address subSolver2, uint256 subSolver2Key) = makeAddrAndKey('subSolver2');
+    Trampoline trampoline2 = Trampoline(payable(factory.ensureDeployed(subSolver2)));
+    uint256[] memory nonces = new uint256[](1);
+    nonces[0] = 0;
+    vm.prank(subSolver);
+    trampoline.cancelNonces(nonces);
+
+    assertFalse(trampoline2.noncesUsed(0));
+    vm.expectRevert(ITrampoline.Trampoline_OnlySubSolver.selector);
+    vm.prank(subSolver);
+    trampoline2.cancelNonces(nonces);
+
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
+    bytes memory signature = _sign(subSolver2Key, proposal, route);
+    sellToken.mint(address(trampoline2), SELL_AMOUNT);
+
+    vm.prank(settlement, submitter);
+    trampoline2.execute(proposal, route, signature);
+    assertEq(buyToken.balanceOf(settlement), BUY_AMOUNT);
+  }
+
+  function test_cancel_nonces_after_execution_is_noop_and_keeps_other_cancellations() public {
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    sellToken.mint(address(trampoline), SELL_AMOUNT);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+
+    uint256[] memory nonces = new uint256[](2);
+    nonces[0] = proposal.nonce;
+    nonces[1] = 1;
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.NonceCancelled(1);
+    vm.recordLogs();
+    vm.prank(subSolver);
+    trampoline.cancelNonces(nonces);
+
+    assertEq(vm.getRecordedLogs().length, 1);
+    assertEq(buyToken.balanceOf(settlement), BUY_AMOUNT);
+    assertTrue(trampoline.noncesUsed(proposal.nonce));
+    assertTrue(trampoline.noncesUsed(1));
+  }
+
+  function test_cancel_nonces_after_reverted_execution() public {
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT - 1);
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    sellToken.mint(address(trampoline), SELL_AMOUNT);
+    vm.expectRevert(abi.encodeWithSelector(ITrampoline.Trampoline_FloorNotMet.selector, BUY_AMOUNT - 1, BUY_AMOUNT));
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+    assertFalse(trampoline.noncesUsed(proposal.nonce));
+
+    uint256[] memory nonces = new uint256[](1);
+    nonces[0] = proposal.nonce;
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.NonceCancelled(proposal.nonce);
+    vm.prank(subSolver);
+    trampoline.cancelNonces(nonces);
+    assertTrue(trampoline.noncesUsed(proposal.nonce));
+  }
+
+  function test_cancel_nonces_contract_sub_solver() public {
+    MockERC1271Signer signer = new MockERC1271Signer();
+    Trampoline contractTrampoline = Trampoline(payable(factory.ensureDeployed(address(signer))));
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
+    signer.approveDigest(ProposalSigning.digest(factory.domainSeparator(), proposal, route));
+    uint256[] memory nonces = new uint256[](1);
+    nonces[0] = proposal.nonce;
+
+    vm.expectEmit(address(contractTrampoline));
+    emit ITrampoline.NonceCancelled(proposal.nonce);
+    vm.prank(address(signer));
+    contractTrampoline.cancelNonces(nonces);
+
+    vm.expectRevert(ITrampoline.Trampoline_NonceAlreadyUsed.selector);
+    vm.prank(settlement, submitter);
+    contractTrampoline.execute(proposal, route, new bytes(0));
+  }
+
+  function test_route_cannot_cancel_nonces_and_reverts_atomically() public {
+    uint256[] memory nonces = new uint256[](1);
+    nonces[0] = 42;
+    ITrampoline.Interaction[] memory route = new ITrampoline.Interaction[](1);
+    route[0] = ITrampoline.Interaction({
+      target: address(trampoline), value: 0, callData: abi.encodeCall(ITrampoline.cancelNonces, (nonces))
+    });
+    ITrampoline.Proposal memory proposal = _proposal();
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+
+    vm.expectRevert(ITrampoline.Trampoline_OnlySubSolver.selector);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+
+    assertFalse(trampoline.noncesUsed(proposal.nonce));
+    assertFalse(trampoline.noncesUsed(42));
+  }
+
   // --- Isolation between instances ---
 
   function test_route_cannot_call_another_instances_execute() public {

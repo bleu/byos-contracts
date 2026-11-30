@@ -28,6 +28,10 @@ Enforce **one sub-solver per settlement tx**. The per-sub-solver Trampoline CREA
 
 Cost: less batching efficiency. Accepted — clean attribution is worth more than marginal gas savings from multi-sub-solver settlements.
 
+### Cancellation-induced failures
+
+Keep the existing Track A attribution policy when a sub-solver's on-chain nonce cancellation invalidates an already committed settlement. Independently enforceable withdrawal deliberately accepts this race ([ADR-0010](0010-no-onchain-proposal-cancellation.md)); exempting it would let a sub-solver win auctions and force failed settlements without internalizing their cost. Cancellation is not a penalty-free exit. BYOS remains responsible for its own orchestration failures and must not knowingly submit cancelled proposals; the specification defines the evidence and infrastructure-failure boundary.
+
 ### Transparency
 
 The Escrow contract's on-chain events are the public record (per [ADR-0002](0002-escrow-contract.md): `Debited`, `Frozen`, `Unfrozen`). No additional public reporting or dashboard. BYOS notifies the affected sub-solver privately with full evidence for any penalty.
