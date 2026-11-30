@@ -45,18 +45,9 @@ Once BYOS settles a proposal, its signature and route are public calldata, so wh
 
 ### Deployment-time domain
 
-Freeze the factory's domain separator at deployment, including its chain ID, rather
-than rebuilding it after a chain-ID change. The domain is part of the Trampoline's
-CREATE2 init code: changing it would project a second address for the same sub-solver,
-splitting residue, approvals, and nonce state. Freezing it keeps deployment identity
-consistent with the separator already stored immutably by each Trampoline. Domain
-introspection must describe that same deployment-time domain.
+Freeze the factory's domain separator at deployment, including its chain ID, rather than rebuilding it after a chain-ID change. The domain is part of the Trampoline's CREATE2 init code: changing it would project a second address for the same sub-solver, splitting residue, approvals, and nonce state. Freezing it keeps deployment identity consistent with the separator already stored immutably by each Trampoline. Domain introspection must describe that same deployment-time domain.
 
-This deliberately accepts fork replay risk: an unexpired proposal with an unused
-nonce may execute on both branches if the submitter remains authorized on each.
-Nonce consumption is local to each branch. A chain-ID change therefore requires an
-operational decision about which deployment to continue using; it does not itself
-invalidate outstanding signatures.
+This deliberately accepts fork replay risk: an unexpired proposal with an unused nonce may execute on both branches if the submitter remains authorized on each. Nonce consumption is local to each branch. A chain-ID change therefore requires an operational decision about which deployment to continue using; it does not itself invalidate outstanding signatures.
 
 ### Proposal payload shape: raw interactions
 
