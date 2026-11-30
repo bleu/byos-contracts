@@ -225,12 +225,8 @@ interface ITrampoline {
 
   /**
    * @notice Permanently cancels the supplied nonces on this instance
-   * @dev Callable only by SUB_SOLVER, including contract sub-solvers calling directly.
-   * Each previously unused nonce is marked in noncesUsed and emits NonceCancelled.
-   * Empty batches, duplicates, and already executed or cancelled nonces are no-ops.
-   * Cancels every proposal sharing a nonce, even if not yet signed or submitted;
-   * other nonces for the same order remain executable. Cancellation cannot undo a
-   * successful execution and may revert an in-flight settlement if it lands first.
+   * @dev Only SUB_SOLVER may call. Skips used nonces; emits NonceCancelled for each new cancellation.
+   * Blocks every proposal sharing a cancelled nonce and may revert an in-flight settlement.
    * @param _nonces The unordered nonce values to invalidate
    */
   function cancelNonces(
