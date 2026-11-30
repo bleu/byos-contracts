@@ -1,70 +1,42 @@
-# No on-chain proposal cancellation
+# On-chain proposal cancellation through nonce invalidation
 
 Status: accepted
 
+Spec: docs/shared/design-document.md#on-chain-proposal-cancellation — https://bleu.github.io/byos-docs/design-document#on-chain-proposal-cancellation
+
 ## Context
 
-Sub-solvers submit signed proposals to BYOS off-chain. Once BYOS holds a proposal it
-may forward it to the Driver as part of a batch auction. A natural question is whether
-sub-solvers should be able to **cancel** a proposal *on-chain* — independent of BYOS —
-so they do not have to trust BYOS to honour a cancellation request.
+Sub-solvers submit signed proposals to BYOS off-chain. A route may become uneconomic, contain a mistake, or depend on an unsafe venue while its signature remains valid. Off-chain cancellation coordinates withdrawal from BYOS's active set, but relies on the service honouring the request and being available. Sub-solvers also need a cancellation that execution enforces independently of BYOS.
 
-The strawman design: the Trampoline (or Escrow) maintains a mapping
-`rejectedProposals(proposalId => bool)`, checked at the start of `execute`. A
-sub-solver calls `rejectProposal(id)` and the proposal becomes unexecutable regardless
-of what BYOS does.
+Previously, cancellation was off-chain only to avoid settlement reverts; this decision accepts that risk to provide independently enforceable proposal withdrawal.
 
 ## Decision
 
-**Proposal cancellation remains off-chain only.** No `rejectedProposals` mapping, no
-on-chain cancel transaction. Sub-solvers request cancellation through the BYOS API;
-BYOS drops the proposal from its active set.
+Adopt on-chain cancellation through individual nonce invalidation, including batches. Reuse the Trampoline's existing nonce mapping and execution guard rather than adding a separate cancellation registry. This provides enforceable withdrawal without changing the signed proposal schema or adding a lookup to every execution. The specification defines authorization, instance scope, idempotency, events, and execution ordering.
 
-The reason is that on-chain cancellation introduces revert risk in every scenario where
-it could matter, and revert risk is exactly the harm the escrow system exists to
-recover from:
+Keep off-chain cancellation as the cheaper, coordinated path. On-chain cancellation is available even when BYOS has already committed a proposal to an auction; an off-chain lifecycle state cannot constrain a transaction sent directly to the Trampoline.
 
-1. **Proposal is active in BYOS but not yet submitted to an auction.** On-chain
-   cancellation adds nothing — the off-chain path already works: sub-solver asks BYOS
-   to cancel, BYOS drops the proposal, the Driver never sees it.
+### Accept the settlement race
 
-2. **Proposal was submitted to an auction whose outcome is unknown.** Off-chain
-   cancellation can still remove the proposal from future auctions. On-chain
-   cancellation is dangerous: if the Driver has already selected this proposal as the
-   winning solution and submits the settlement, the `rejectedProposals` check reverts
-   the transaction. Both BYOS and the sub-solver are penalised (gas + c_l,
-   [ADR-0004](0004-penalty-schedule-and-attribution.md)).
+If cancellation lands before a settlement carrying the proposal, the settlement reverts even if its earlier simulation passed. If settlement succeeds first, cancellation cannot undo it. This risk includes deliberate cancellation after winning an auction: collateral and the existing attribution policy mitigate losses but do not prevent disruption. We accept this availability and gas-cost tradeoff in exchange for sub-solver control over outstanding signatures.
 
-3. **Proposal won the auction and settlement is imminent or in-flight.** Off-chain
-   cancellation is correctly blocked — the proposal is committed. On-chain cancellation
-   *would* succeed at blocking execution, but the result is a guaranteed revert and
-   penalty.
-
-Scenarios 2 and 3 share the same failure mode: on-chain cancellation turns a
-sub-solver's unilateral action into a settlement revert, penalising BYOS and — through
-the escrow debit — the sub-solver itself. Worse, it opens an attack surface: a
-malicious actor could deliberately win auctions and cancel on-chain to force reverts,
-burning BYOS's gas budget and potentially causing BYOS to become temporarily
-unavailable to the protocol.
+Observing cancellation events and rechecking nonce availability reduces avoidable submissions but cannot eliminate the race. Cancellation-induced settlement failures remain subject to the existing attribution policy ([ADR-0004](0004-penalty-schedule-and-attribution.md)); cancellation is not a penalty-free exit from an in-flight commitment, nor permission for BYOS to knowingly submit an invalid proposal.
 
 ## Alternatives considered
 
-- **On-chain `rejectedProposals` mapping checked in `execute`.** The design sketched
-  above. Rejected because it cannot be used safely in the only scenarios where it
-  differs from off-chain cancellation (scenarios 2 and 3), and it introduces a griefing
-  vector.
-- **Time-locked on-chain cancellation** (cancellation takes effect only after N blocks).
-  Mitigates scenario 3 but not scenario 2 — the auction outcome is unknown until the
-  Driver commits, and the lock window cannot cover that gap without making cancellation
-  useless. Adds contract complexity for no safe operating point.
+- **Off-chain cancellation only.** Cheapest and easiest to coordinate, but depends on BYOS honouring requests. Retained as an option rather than the exclusive mechanism.
+- **Separate proposal-hash cancellation mapping.** Cancels one exact signed proposal, but adds storage and an execution lookup when nonce uniqueness already gives independently cancellable proposals.
+- **Order-level cancellation.** Convenient for withdrawing every route for an order, but a permanent flag also blocks replacements. Clients can instead batch-cancel known proposal nonces; unknown proposals with different nonces remain valid.
+- **Minimum valid nonce.** Invalidates a range with one storage update, but introduces ordering requirements incompatible with arbitrary nonces and couples otherwise unrelated proposals.
+- **Nonce bitmap.** Packs flags efficiently when clients deliberately allocate nearby nonces, but adds representation complexity and offers little packing benefit for random nonces. The existing mapping is sufficient.
+- **Per-order version counter.** Supports withdrawing all earlier proposals and signing replacements, but requires additional state, an execution check, and a signed-schema change.
+- **Delayed cancellation.** Adds coordination time without eliminating settlement races unless settlement lifetime is bounded and enforced. Rejected in favour of immediate invalidation with an explicit accepted risk.
 
 ## Consequences
 
-- Sub-solvers must trust the BYOS service to honour off-chain cancellation requests.
-  This is consistent with the broader trust model: BYOS already controls submission
-  timing, proposal selection, and settlement construction. Cancellation is one more
-  service-layer responsibility.
-- No additional storage or gas cost on the Trampoline or Escrow.
-- The `valid_until` field on proposals ([ADR-0005](0005-trampoline-execution-authority.md))
-  remains the sub-solver's on-chain bound on how long a proposal can be used —
-  a natural expiry rather than an active cancellation.
+- Sub-solvers gain independently enforceable cancellation while retaining off-chain cancellation for routine coordination.
+- Execution and cancellation share the same nonce-availability state, keeping the hot path unchanged. Events distinguish explicit cancellation from execution without a second on-chain registry.
+- Clients must use distinct nonces for independently cancellable proposals and fresh nonces for replacements. Cancelling a nonce is not an order-wide stop, signing-key revocation, or account-recovery mechanism.
+- BYOS service integration must observe canonical cancellation state, exclude unavailable proposals, preserve in-flight outcome tracking, and recover after restarts or reorgs. This contract change does not implement that service integration.
+- Cancellation costs a transaction and storage writes for previously available nonces. It does not revoke allowances, undo completed routes, or propagate across instances or fork branches.
+- Contracts remain immutable. Existing deployments do not gain cancellation; adoption requires a new deployment generation.
