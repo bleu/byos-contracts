@@ -178,7 +178,11 @@ contract TrampolineTest is Test {
     assertFalse(success);
     bytes4 selector;
     uint256 used;
-    assembly ('memory-safe') { used := mload(add(result, 0x24)) }
+    assembly ('memory-safe') {
+      selector := mload(add(result, 0x20))
+      used := mload(add(result, 0x24))
+    }
+    assertEq(selector, ITrampoline.Trampoline_GasLimitExceeded.selector);
     // A reverted child call also rolls back the accounts/slots it warmed.
     proposal.gasLimit = used - 1;
     signature = _sign(subSolverKey, proposal, route);
