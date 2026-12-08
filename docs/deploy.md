@@ -78,3 +78,16 @@ Send native tokens to the `ESCROW_OPERATOR` address. The operator wallet submits
 ## Retire a deployment generation
 
 Deploying a new factory does not disable old Trampolines or invalidate their outstanding signatures. Stop submitting settlements for the old generation and let in-flight settlements complete. The old Escrow's admin must revoke every `SUBMITTER_ROLE` holder, including auxiliary EOAs. Verify all revocations with `hasRole`; old Trampolines remain executable until every submitter is revoked.
+
+## Proposal gas-budget generation
+
+The proposal tuple, EIP-712 type hash and `Executed` event include the new gas
+commitment. Existing immutable instances cannot adopt this change. A rollout needs
+a new Escrow, factory and Trampoline generation, updated domain factory addresses,
+and newly signed proposals. Drain outstanding submissions before switching;
+retain old generation configuration to reconcile historical receipts. Migrate
+collateral using the existing withdrawal/transfer procedures. No deployment or
+migration is performed by this source change.
+
+Regenerate service ABIs, signing vectors and the Escrow deployment artifact from
+this revision: Escrow embeds factory creation code, which embeds Trampoline code.

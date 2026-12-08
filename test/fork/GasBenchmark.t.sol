@@ -206,7 +206,8 @@ contract GasBenchmark is Test {
       minBuyAmount: _buyAmount,
       quoteBuyAmount: _buyAmount,
       validUntil: block.timestamp + 1 hours,
-      nonce: 0
+      nonce: 0,
+      gasLimit: 1_000_000
     });
     bytes32 digest = ProposalSigning.digest(factory.domainSeparator(), proposal_, _route);
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(subSolverKey, digest);

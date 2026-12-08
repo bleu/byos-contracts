@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {IERC20} from '@openzeppelin/contracts/token/ERC20/IERC20.sol';
 import {Test} from 'forge-std/Test.sol';
+import {Vm} from 'forge-std/Vm.sol';
 
 import {BUY_ETH_ADDRESS, ITrampoline} from 'interfaces/ITrampoline.sol';
 
@@ -77,7 +78,8 @@ contract TrampolineTest is Test {
       minBuyAmount: BUY_AMOUNT,
       quoteBuyAmount: BUY_AMOUNT,
       validUntil: block.timestamp + 1 hours,
-      nonce: 0
+      nonce: 0,
+      gasLimit: 1_000_000
     });
   }
 
@@ -127,17 +129,98 @@ contract TrampolineTest is Test {
     ITrampoline.Proposal memory proposal = _proposal();
     bytes memory signature = _sign(subSolverKey, proposal, route);
 
-    vm.expectEmit(address(trampoline));
-    emit ITrampoline.Executed(proposal.orderUidHash, BUY_AMOUNT + surplus, BUY_AMOUNT, BUY_AMOUNT);
+    vm.recordLogs();
 
     vm.prank(settlement, submitter);
     trampoline.execute(proposal, route, signature);
+    _assertExecuted(proposal.orderUidHash, BUY_AMOUNT + surplus, BUY_AMOUNT, BUY_AMOUNT, proposal.gasLimit);
 
     // Surplus lands in the settlement as BYOS-owned slippage (ADR-0008).
     // The route consumed all sell tokens; nothing remains on the instance.
     assertEq(buyToken.balanceOf(settlement), BUY_AMOUNT + surplus);
     assertEq(buyToken.balanceOf(address(trampoline)), 0);
     assertEq(sellToken.balanceOf(address(trampoline)), 0);
+  }
+
+  function _assertExecuted(
+    bytes32 orderUidHash,
+    uint256 delta,
+    uint256 floor,
+    uint256 ceiling,
+    uint256 gasLimit
+  ) internal view {
+    Vm.Log[] memory logs = vm.getRecordedLogs();
+    Vm.Log memory entry = logs[logs.length - 1];
+    assertEq(entry.emitter, address(trampoline));
+    assertEq(entry.topics[0], keccak256('Executed(bytes32,uint256,uint256,uint256,uint256,uint256)'));
+    assertEq(entry.topics[1], orderUidHash);
+    (uint256 actualDelta, uint256 actualFloor, uint256 actualCeiling, uint256 actualLimit, uint256 used) =
+      abi.decode(entry.data, (uint256, uint256, uint256, uint256, uint256));
+    assertEq(actualDelta, delta);
+    assertEq(actualFloor, floor);
+    assertEq(actualCeiling, ceiling);
+    assertEq(actualLimit, gasLimit);
+    assertGt(used, 0);
+    assertLe(used, gasLimit);
+  }
+
+  /// @dev Native output and an empty route isolate the exact measured boundary.
+  function test_execute_gasLimit_boundary() public {
+    ITrampoline.Proposal memory proposal = _proposal();
+    proposal.buyToken = BUY_ETH_ADDRESS;
+    proposal.minBuyAmount = 0;
+    proposal.gasLimit = 0;
+    ITrampoline.Interaction[] memory route = new ITrampoline.Interaction[](0);
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    vm.prank(settlement, submitter);
+    (bool success, bytes memory result) =
+      address(trampoline).call(abi.encodeCall(trampoline.execute, (proposal, route, signature)));
+    assertFalse(success);
+    assertEq(bytes4(result), ITrampoline.Trampoline_GasLimitExceeded.selector);
+    uint256 used;
+    assembly ('memory-safe') { used := mload(add(result, 0x24)) }
+    // A reverted child call also rolls back the accounts/slots it warmed.
+    proposal.gasLimit = used - 1;
+    signature = _sign(subSolverKey, proposal, route);
+    vm.expectRevert(abi.encodeWithSelector(ITrampoline.Trampoline_GasLimitExceeded.selector, used, used - 1));
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+    proposal.gasLimit = used;
+    signature = _sign(subSolverKey, proposal, route);
+    vm.recordLogs();
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+    _assertExecuted(proposal.orderUidHash, 0, 0, BUY_AMOUNT, used);
+  }
+
+  function test_execute_gasLimit_is_signed() public {
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    proposal.gasLimit--;
+    vm.expectRevert(ITrampoline.Trampoline_InvalidSignature.selector);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+  }
+
+  function test_execute_over_gasLimit_rolls_back_route_and_nonce() public {
+    sellToken.mint(address(trampoline), SELL_AMOUNT);
+    ITrampoline.Proposal memory proposal = _proposal();
+    proposal.gasLimit = 1;
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    vm.expectPartialRevert(ITrampoline.Trampoline_GasLimitExceeded.selector);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+    assertFalse(trampoline.noncesUsed(proposal.nonce));
+    assertEq(sellToken.balanceOf(address(trampoline)), SELL_AMOUNT);
+    assertEq(buyToken.balanceOf(settlement), 0);
+    // Re-signing with sufficient gas succeeds after the failed attempt.
+    proposal.gasLimit = 1_000_000;
+    signature = _sign(subSolverKey, proposal, route);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+    assertTrue(trampoline.noncesUsed(proposal.nonce));
   }
 
   // --- Gates ---
@@ -152,10 +235,10 @@ contract TrampolineTest is Test {
 
     assertEq(factory.ensureDeployed(subSolver), address(trampoline));
     assertEq(factory.domainSeparator(), trampoline.DOMAIN_SEPARATOR());
-    vm.expectEmit(address(trampoline));
-    emit ITrampoline.Executed(proposal.orderUidHash, BUY_AMOUNT, BUY_AMOUNT, BUY_AMOUNT);
+    vm.recordLogs();
     vm.prank(settlement, submitter);
     trampoline.execute(proposal, route, signature);
+    _assertExecuted(proposal.orderUidHash, BUY_AMOUNT, BUY_AMOUNT, BUY_AMOUNT, proposal.gasLimit);
 
     assertEq(buyToken.balanceOf(settlement), BUY_AMOUNT);
     assertTrue(trampoline.noncesUsed(proposal.nonce));
@@ -391,11 +474,11 @@ contract TrampolineTest is Test {
     proposal.quoteBuyAmount = maxBuy;
     bytes memory signature = _sign(subSolverKey, proposal, route);
 
-    vm.expectEmit(address(trampoline));
-    emit ITrampoline.Executed(proposal.orderUidHash, delivered, minBuy, maxBuy);
+    vm.recordLogs();
 
     vm.prank(settlement, submitter);
     trampoline.execute(proposal, route, signature);
+    _assertExecuted(proposal.orderUidHash, delivered, minBuy, maxBuy, proposal.gasLimit);
 
     assertEq(buyToken.balanceOf(settlement), delivered);
   }
@@ -699,10 +782,10 @@ contract TrampolineTest is Test {
     bytes memory signature = _sign(subSolverKey, proposal, route);
     sellToken.mint(address(trampoline), SELL_AMOUNT);
 
-    vm.expectEmit(address(trampoline));
-    emit ITrampoline.Executed(proposal.orderUidHash, BUY_AMOUNT, BUY_AMOUNT, BUY_AMOUNT);
+    vm.recordLogs();
     vm.prank(settlement, submitter);
     trampoline.execute(proposal, route, signature);
+    _assertExecuted(proposal.orderUidHash, BUY_AMOUNT, BUY_AMOUNT, BUY_AMOUNT, proposal.gasLimit);
 
     assertEq(buyToken.balanceOf(settlement), BUY_AMOUNT);
     assertTrue(trampoline.noncesUsed(0));

@@ -9,12 +9,12 @@ address constant BUY_ETH_ADDRESS = 0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE;
 
 /**
  * @dev EIP-712 type hash of the signed proposal struct. The type name "ProposalData"
- * and its nine fields are fixed by ADR-0005 and baked into every sub-solver signature —
+ * and its ten fields are fixed by ADR-0005 and baked into every sub-solver signature —
  * renaming the Solidity struct (`Proposal`, which omits the derived interactionsHash
  * field) is safe, but changing this string invalidates all outstanding signatures.
  */
 bytes32 constant PROPOSAL_TYPEHASH = keccak256(
-  'ProposalData(bytes32 orderUidHash,address sellToken,address buyToken,uint256 sellAmount,uint256 minBuyAmount,uint256 quoteBuyAmount,bytes32 interactionsHash,uint256 validUntil,uint256 nonce)'
+  'ProposalData(bytes32 orderUidHash,address sellToken,address buyToken,uint256 sellAmount,uint256 minBuyAmount,uint256 quoteBuyAmount,bytes32 interactionsHash,uint256 validUntil,uint256 nonce,uint256 gasLimit)'
 );
 
 /**
@@ -40,8 +40,12 @@ interface ITrampoline {
    * @param _delta The measured growth of the settlement's buy-token balance
    * @param _floor The signed minBuyAmount the delta was checked against
    * @param _ceiling The signed quoteBuyAmount used as the clearing-price commitment
+   * @param _gasLimit The signed maximum measured execute-body gas
+   * @param _gasUsed Gas consumed from the first body snapshot through the output-floor check, before refunds
    */
-  event Executed(bytes32 indexed _orderUidHash, uint256 _delta, uint256 _floor, uint256 _ceiling);
+  event Executed(
+    bytes32 indexed _orderUidHash, uint256 _delta, uint256 _floor, uint256 _ceiling, uint256 _gasLimit, uint256 _gasUsed
+  );
 
   /**
    * @notice The sub-solver has permanently cancelled an unused nonce on this instance
@@ -91,6 +95,7 @@ interface ITrampoline {
    * @param validUntil Timestamp after which the proposal is no longer executable
    * @param nonce Unordered sub-solver-chosen value; execution or cancellation invalidates
    * every proposal sharing this nonce on the instance. Use fresh nonces for replacements.
+   * @param gasLimit Maximum measured execute-body gas; zero cannot execute successfully
    */
   struct Proposal {
     bytes32 orderUidHash;
@@ -101,6 +106,7 @@ interface ITrampoline {
     uint256 quoteBuyAmount;
     uint256 validUntil;
     uint256 nonce;
+    uint256 gasLimit;
   }
 
   /*///////////////////////////////////////////////////////////////
@@ -145,6 +151,13 @@ interface ITrampoline {
    * @notice Throws if cancellation or claim was called by someone else than the sub-solver
    */
   error Trampoline_OnlySubSolver();
+
+  /**
+   * @notice Throws when the measured execute-body gas exceeds the signed limit
+   * @param _gasUsed Measured consumption before refunds
+   * @param _gasLimit The signed ceiling
+   */
+  error Trampoline_GasLimitExceeded(uint256 _gasUsed, uint256 _gasLimit);
 
   /**
    * @notice Throws if the native ETH claim transfer fails
@@ -213,6 +226,10 @@ interface ITrampoline {
    * the sub-solver via `claimToken`/`claimTokens`. Both trade tokens are signed
    * proposal fields, binding the signature to a specific token pair. When
    * `_proposal.buyToken` is BUY_ETH_ADDRESS the snapshot and delta are in native ETH.
+   * Gas is measured from the first statement in the body through the output-floor
+   * check, including signature verification and nonce consumption. ABI decoding,
+   * the gas-limit comparison, event emission and work outside execute are excluded.
+   * This is a success condition, not a hard cap: out-of-gas can precede this check.
    * @param _proposal The signed proposal fields (includes sellToken and buyToken)
    * @param _interactions The route, hashed into the verified signature
    * @param _signature Sub-solver's EIP-712 signature over the proposal
