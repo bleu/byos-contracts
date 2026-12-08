@@ -124,16 +124,6 @@ contract PauseTest is EscrowTestBase {
     assertEq(admin.balance, 3 ether);
   }
 
-  function test_transfer_blocked_when_paused() public {
-    escrow.deposit{value: 10 ether}(subSolver);
-    vm.prank(op);
-    escrow.pause();
-
-    vm.prank(subSolver);
-    vm.expectRevert(IEscrow.Escrow_EnforcedPause.selector);
-    escrow.transfer(subSolver2, 1 ether);
-  }
-
   // --- renounceRole while paused ---
 
   function test_renounceOperatorRole_reverts_when_paused() public {

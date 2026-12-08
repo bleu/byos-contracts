@@ -16,6 +16,7 @@ abstract contract EscrowTestBase is Test {
   address subSolver2;
 
   uint256 constant COOLDOWN = 1 days;
+  uint256 constant TRANSFER_COOLDOWN = 12 hours;
   uint48 constant ADMIN_TRANSFER_DELAY = 2 days;
   bytes32 constant ADMIN_ROLE = 0x00;
   bytes32 constant OPERATOR_ROLE = keccak256('OPERATOR_ROLE');
@@ -33,6 +34,7 @@ abstract contract EscrowTestBase is Test {
       op,
       _soloSubmitters(submitter),
       COOLDOWN,
+      TRANSFER_COOLDOWN,
       makeAddr('settlement'),
       'BYOS Escrow',
       'BYOS'

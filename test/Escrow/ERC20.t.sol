@@ -31,46 +31,20 @@ contract ERC20Test is EscrowTestBase {
     assertInvariant();
   }
 
-  function test_transfer_from_deploys_trampoline_for_recipient() public {
+  function test_erc20_transfers_require_the_delayed_transfer_interface() public {
     escrow.deposit{value: 10 ether}(subSolver);
-    address newAddr = makeAddr('newAddr');
 
-    vm.prank(subSolver);
+    vm.startPrank(subSolver);
+    vm.expectRevert(IEscrow.Escrow_TransferRequestRequired.selector);
+    escrow.transfer(subSolver2, 3 ether);
     escrow.approve(subSolver2, 5 ether);
-
-    address predicted = escrow.TRAMPOLINE_FACTORY().addressOf(newAddr);
-    assertEq(predicted.code.length, 0);
+    vm.stopPrank();
 
     vm.prank(subSolver2);
-    escrow.transferFrom(subSolver, newAddr, 3 ether);
+    vm.expectRevert(IEscrow.Escrow_TransferRequestRequired.selector);
+    escrow.transferFrom(subSolver, subSolver2, 3 ether);
 
-    assertGt(predicted.code.length, 0);
-    assertEq(escrow.balanceOf(newAddr), 3 ether);
-  }
-
-  function test_transfer_from_reverts_when_paused() public {
-    escrow.deposit{value: 10 ether}(subSolver);
-    vm.prank(subSolver);
-    escrow.approve(subSolver2, 5 ether);
-
-    vm.prank(op);
-    escrow.pause();
-
-    vm.prank(subSolver2);
-    vm.expectRevert(IEscrow.Escrow_EnforcedPause.selector);
-    escrow.transferFrom(subSolver, subSolver2, 1 ether);
-  }
-
-  function test_transfer_from_reverts_if_sender_frozen() public {
-    escrow.deposit{value: 10 ether}(subSolver);
-    vm.prank(subSolver);
-    escrow.approve(subSolver2, 5 ether);
-
-    vm.prank(op);
-    escrow.freeze(subSolver);
-
-    vm.prank(subSolver2);
-    vm.expectRevert(IEscrow.Escrow_AccountFrozen.selector);
-    escrow.transferFrom(subSolver, subSolver2, 1 ether);
+    assertEq(escrow.balanceOf(subSolver), 10 ether);
+    assertEq(escrow.balanceOf(subSolver2), 0);
   }
 }

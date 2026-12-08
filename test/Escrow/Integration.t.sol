@@ -10,23 +10,21 @@ contract IntegrationTest is EscrowTestBase {
     assertInvariant();
   }
 
-  function test_transfer() public {
+  function test_accepted_transfer_preserves_backing_after_debit() public {
     escrow.deposit{value: 10 ether}(subSolver);
     escrow.deposit{value: 5 ether}(subSolver2);
 
     vm.prank(subSolver);
-    escrow.transfer(subSolver2, 3 ether);
-    assertInvariant();
-  }
+    uint256 id = escrow.requestTransfer(subSolver2, 3 ether);
+    vm.prank(op);
+    escrow.debit(subSolver, 2 ether, keccak256('reason'));
 
-  function test_transferFrom() public {
-    escrow.deposit{value: 10 ether}(subSolver);
-
-    vm.prank(subSolver);
-    escrow.approve(subSolver2, 4 ether);
-
+    vm.warp(block.timestamp + TRANSFER_COOLDOWN);
     vm.prank(subSolver2);
-    escrow.transferFrom(subSolver, subSolver2, 4 ether);
+    escrow.acceptTransfer(subSolver, id);
+
+    assertEq(escrow.balanceOf(subSolver), 5 ether);
+    assertEq(escrow.balanceOf(subSolver2), 8 ether);
     assertInvariant();
   }
 

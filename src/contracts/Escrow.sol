@@ -33,13 +33,19 @@ contract Escrow is ERC20, AccessControlDefaultAdminRules, IEscrow {
   uint256 public cooldownPeriod;
 
   /// @inheritdoc IEscrow
+  uint256 public transferCooldownPeriod;
+
+  mapping(address _sender => TransferRequest _request) private _transferRequests;
+  uint256 private _lastTransferRequestId;
+
+  /// @inheritdoc IEscrow
   uint256 public accumulatedDebits;
 
   /// @inheritdoc IEscrow
   bool public paused;
 
   /**
-   * @notice Sets the initial roles, withdrawal cooldown, ERC20 metadata, and deploys the Trampoline factory
+   * @notice Sets the initial roles, cooldown periods, ERC20 metadata, and deploys the Trampoline factory
    * @dev The Escrow deploys the factory itself so trampolines can bind to this Escrow as
    * their submitter registry without a circular constructor dependency; Escrow, factory,
    * and EIP-712 domain form one deployment generation (ADR-0005)
@@ -50,6 +56,7 @@ contract Escrow is ERC20, AccessControlDefaultAdminRules, IEscrow {
    * Includes every address that can be `tx.origin` of a settlement: the allow-listed solver EOA
    * and, when submitting through CoW's Solver7702Delegate, each approved auxiliary account (ADR-0005)
    * @param _cooldownPeriod Time in seconds a sub-solver must wait after requesting withdrawal
+   * @param _transferCooldownPeriod Time in seconds a recipient must wait before accepting a transfer
    * @param _settlement GPv2Settlement address baked into the factory and its instances
    * @param _name ERC20 token name (e.g. "BYOS Escrow" or "BYOS Escrow (Gnosis)")
    * @param _symbol ERC20 token symbol (e.g. "BYOS")
@@ -60,6 +67,7 @@ contract Escrow is ERC20, AccessControlDefaultAdminRules, IEscrow {
     address _operator,
     address[] memory _submitters,
     uint256 _cooldownPeriod,
+    uint256 _transferCooldownPeriod,
     address _settlement,
     string memory _name,
     string memory _symbol
@@ -67,43 +75,38 @@ contract Escrow is ERC20, AccessControlDefaultAdminRules, IEscrow {
     if (_adminTransferDelay > type(uint48).max / 2) revert Escrow_InvalidAdminTransferDelay();
     if (_settlement == address(0)) revert Escrow_ZeroAddress();
     if (_cooldownPeriod > _MAX_COOLDOWN_PERIOD) revert Escrow_CooldownPeriodTooLong();
+    _checkTransferCooldownPeriod(_transferCooldownPeriod);
     _grantRole(OPERATOR_ROLE, _operator);
     for (uint256 _i = 0; _i < _submitters.length; ++_i) {
       _grantRole(SUBMITTER_ROLE, _submitters[_i]);
     }
     cooldownPeriod = _cooldownPeriod;
+    transferCooldownPeriod = _transferCooldownPeriod;
     TRAMPOLINE_FACTORY = new TrampolineFactory(_settlement);
   }
 
-  /// @dev Enforces transfer restrictions per ADR-0007 and deploys a Trampoline for transfer recipients:
-  /// - Transfers: blocked if paused, sender/receiver frozen, or sender/receiver has pending withdrawal.
-  ///   Deploys a Trampoline for the recipient via TRAMPOLINE_FACTORY.ensureDeployed.
-  /// - Mints: blocked if receiver has pending withdrawal.
-  /// - Burns: no restrictions — calling functions enforce their own constraints.
+  /// @dev Only acceptTransfer can move collateral between accounts.
   function _update(
     address _from,
     address _to,
     uint256 _value
   ) internal virtual override {
-    bool _isMint = (_from == address(0));
-    bool _isBurn = (_to == address(0));
-
-    if (!_isMint && !_isBurn) {
-      // Transfer
-      if (paused) revert Escrow_EnforcedPause();
-      if (frozen[_from]) revert Escrow_AccountFrozen();
-      if (frozen[_to]) revert Escrow_AccountFrozen();
-      if (withdrawalRequestedAt[_from] != 0) revert Escrow_WithdrawalPending();
-      if (withdrawalRequestedAt[_to] != 0) revert Escrow_WithdrawalPending();
-    } else if (_isMint) {
-      if (withdrawalRequestedAt[_to] != 0) revert Escrow_WithdrawalPending();
-    }
-
-    if (!_isBurn) {
-      TRAMPOLINE_FACTORY.ensureDeployed(_to);
-    }
-
+    if (_from != address(0) && _to != address(0)) revert Escrow_TransferRequestRequired();
+    if (_from == address(0) && withdrawalRequestedAt[_to] != 0) revert Escrow_WithdrawalPending();
     super._update(_from, _to, _value);
+  }
+
+  function _checkTransferAllowed(
+    address _sender,
+    address _recipient,
+    uint256 _amount
+  ) private view {
+    if (paused) revert Escrow_EnforcedPause();
+    if (frozen[_sender] || frozen[_recipient]) revert Escrow_AccountFrozen();
+    if (withdrawalRequestedAt[_sender] != 0 || withdrawalRequestedAt[_recipient] != 0) {
+      revert Escrow_WithdrawalPending();
+    }
+    if (_amount > balanceOf(_sender)) revert Escrow_InsufficientBalance();
   }
 
   // --- Admin-only ---
@@ -128,6 +131,22 @@ contract Escrow is ERC20, AccessControlDefaultAdminRules, IEscrow {
     emit CooldownPeriodUpdated(_oldPeriod, _period);
   }
 
+  /// @inheritdoc IEscrow
+  function setTransferCooldownPeriod(
+    uint256 _period
+  ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+    _checkTransferCooldownPeriod(_period);
+    uint256 _oldPeriod = transferCooldownPeriod;
+    transferCooldownPeriod = _period;
+    emit TransferCooldownPeriodUpdated(_oldPeriod, _period);
+  }
+
+  function _checkTransferCooldownPeriod(
+    uint256 _period
+  ) private pure {
+    if (_period == 0 || _period > _MAX_COOLDOWN_PERIOD) revert Escrow_InvalidTransferCooldownPeriod();
+  }
+
   // --- Operator-only ---
 
   /// @inheritdoc IEscrow
@@ -136,10 +155,12 @@ contract Escrow is ERC20, AccessControlDefaultAdminRules, IEscrow {
     uint256 _amount,
     bytes32 _reason
   ) external onlyRole(OPERATOR_ROLE) {
-    if (_amount > balanceOf(_subSolver)) revert Escrow_InsufficientBalance();
-    _burn(_subSolver, _amount);
-    accumulatedDebits += _amount;
-    emit Debited(_subSolver, _amount, _reason);
+    uint256 _balance = balanceOf(_subSolver);
+    uint256 _collected = _amount < _balance ? _amount : _balance;
+    if (_collected != 0) _burn(_subSolver, _collected);
+    accumulatedDebits += _collected;
+    emit Debited(_subSolver, _amount, _collected, _reason);
+    if (_collected < _amount) emit DebitShortfallReported(_subSolver, _amount - _collected, _reason);
   }
 
   /// @inheritdoc IEscrow
@@ -180,6 +201,8 @@ contract Escrow is ERC20, AccessControlDefaultAdminRules, IEscrow {
   function requestWithdrawal() external {
     if (withdrawalRequestedAt[msg.sender] != 0) revert Escrow_WithdrawalAlreadyRequested();
     if (balanceOf(msg.sender) == 0) revert Escrow_InsufficientBalance();
+    uint256 _transferId = _transferRequests[msg.sender].id;
+    if (_transferId != 0) _cancelTransfer(msg.sender, _transferId);
     withdrawalRequestedAt[msg.sender] = block.timestamp;
     emit WithdrawalRequested(msg.sender);
   }
@@ -212,6 +235,53 @@ contract Escrow is ERC20, AccessControlDefaultAdminRules, IEscrow {
     emit WithdrawalCancelled(msg.sender);
   }
 
+  /// @inheritdoc IEscrow
+  function requestTransfer(
+    address _recipient,
+    uint256 _amount
+  ) external returns (uint256 _id) {
+    if (_recipient == address(0) || _recipient == msg.sender) revert Escrow_InvalidTransferRecipient();
+    if (_amount == 0) revert Escrow_ZeroValue();
+    if (_transferRequests[msg.sender].id != 0) revert Escrow_TransferAlreadyRequested();
+    _checkTransferAllowed(msg.sender, _recipient, _amount);
+
+    _id = ++_lastTransferRequestId;
+    _transferRequests[msg.sender] = TransferRequest(_id, _recipient, _amount, block.timestamp);
+    emit TransferRequested(msg.sender, _recipient, _id, _amount);
+  }
+
+  /// @inheritdoc IEscrow
+  function acceptTransfer(
+    address _sender,
+    uint256 _id
+  ) external {
+    TransferRequest memory _request = _transferRequests[_sender];
+    if (_request.id == 0 || _request.id != _id) revert Escrow_NoTransferRequest();
+    if (_request.recipient != msg.sender) revert Escrow_NotTransferRecipient();
+    if (block.timestamp < _request.requestedAt + transferCooldownPeriod) revert Escrow_TransferCooldownNotElapsed();
+    _checkTransferAllowed(_sender, msg.sender, _request.amount);
+
+    delete _transferRequests[_sender];
+    super._update(_sender, msg.sender, _request.amount);
+    TRAMPOLINE_FACTORY.ensureDeployed(msg.sender);
+  }
+
+  /// @inheritdoc IEscrow
+  function cancelTransfer(
+    uint256 _id
+  ) external {
+    if (_id == 0 || _transferRequests[msg.sender].id != _id) revert Escrow_NoTransferRequest();
+    _cancelTransfer(msg.sender, _id);
+  }
+
+  function _cancelTransfer(
+    address _sender,
+    uint256 _id
+  ) private {
+    delete _transferRequests[_sender];
+    emit TransferCancelled(_sender, _id);
+  }
+
   // --- Anyone ---
 
   /// @inheritdoc IEscrow
@@ -241,10 +311,17 @@ contract Escrow is ERC20, AccessControlDefaultAdminRules, IEscrow {
   // --- Views ---
 
   /// @inheritdoc IEscrow
+  function transferRequest(
+    address _sender
+  ) external view returns (TransferRequest memory _request) {
+    return _transferRequests[_sender];
+  }
+
+  /// @inheritdoc IEscrow
   function effectiveBalance(
     address _subSolver
   ) external view returns (uint256 _effectiveBalance) {
-    if (withdrawalRequestedAt[_subSolver] != 0) return 0;
+    if (withdrawalRequestedAt[_subSolver] != 0 || _transferRequests[_subSolver].id != 0) return 0;
     _effectiveBalance = balanceOf(_subSolver);
   }
 

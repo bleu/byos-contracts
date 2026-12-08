@@ -28,11 +28,19 @@ contract OperatorActionsTest is EscrowTestBase {
     escrow.debit(subSolver, 1 ether, keccak256('reason'));
   }
 
-  function test_debit_reverts_exceeding_balance() public {
+  function test_debit_collects_remaining_balance() public {
     escrow.deposit{value: 1 ether}(subSolver);
+    bytes32 reason = keccak256('reason');
+    vm.expectEmit(true, false, false, true, address(escrow));
+    emit IEscrow.Debited(subSolver, 2 ether, 1 ether, reason);
+    vm.expectEmit(true, false, false, true, address(escrow));
+    emit IEscrow.DebitShortfallReported(subSolver, 1 ether, reason);
     vm.prank(op);
-    vm.expectRevert(IEscrow.Escrow_InsufficientBalance.selector);
-    escrow.debit(subSolver, 2 ether, keccak256('reason'));
+    escrow.debit(subSolver, 2 ether, reason);
+
+    assertEq(escrow.balanceOf(subSolver), 0);
+    assertEq(escrow.withdrawableBalance(), 1 ether);
+    assertInvariant();
   }
 
   function test_debit_exact_full_balance() public {
@@ -78,7 +86,7 @@ contract OperatorActionsTest is EscrowTestBase {
     assertEq(escrow.withdrawableBalance(), 3 ether);
   }
 
-  function test_debit_after_withdrawal_reverts() public {
+  function test_debit_after_withdrawal_collects_zero() public {
     escrow.deposit{value: 10 ether}(subSolver);
 
     vm.prank(subSolver);
@@ -88,9 +96,16 @@ contract OperatorActionsTest is EscrowTestBase {
     vm.prank(subSolver);
     escrow.executeWithdrawal();
 
+    bytes32 reason = keccak256('late-debit');
+    vm.expectEmit(true, false, false, true, address(escrow));
+    emit IEscrow.Debited(subSolver, 1 ether, 0, reason);
+    vm.expectEmit(true, false, false, true, address(escrow));
+    emit IEscrow.DebitShortfallReported(subSolver, 1 ether, reason);
     vm.prank(op);
-    vm.expectRevert(IEscrow.Escrow_InsufficientBalance.selector);
-    escrow.debit(subSolver, 1 ether, keccak256('late-debit'));
+    escrow.debit(subSolver, 1 ether, reason);
+
+    assertEq(escrow.withdrawableBalance(), 0);
+    assertInvariant();
   }
 
   // --- Freeze ---
@@ -209,14 +224,20 @@ contract OperatorActionsTest is EscrowTestBase {
 
   // --- Events ---
 
-  function test_debit_emits_event() public {
+  function test_full_collection_emits_debited_without_shortfall() public {
     escrow.deposit{value: 10 ether}(subSolver);
     bytes32 reason = keccak256('revert-tx');
 
+    vm.expectEmit(true, false, false, true, address(escrow));
+    emit IEscrow.Debited(subSolver, 3 ether, 3 ether, reason);
+    vm.recordLogs();
     vm.prank(op);
-    vm.expectEmit(true, false, false, true);
-    emit IEscrow.Debited(subSolver, 3 ether, reason);
     escrow.debit(subSolver, 3 ether, reason);
+
+    VmSafe.Log[] memory logs = vm.getRecordedLogs();
+    for (uint256 i = 0; i < logs.length; ++i) {
+      assertNotEq(logs[i].topics[0], IEscrow.DebitShortfallReported.selector);
+    }
   }
 
   function test_freeze_unfreeze_emits_events() public {
