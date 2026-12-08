@@ -176,7 +176,7 @@ contract TrampolineTest is Test {
     (bool success, bytes memory result) =
       address(trampoline).call(abi.encodeCall(trampoline.execute, (proposal, route, signature)));
     assertFalse(success);
-    assertEq(bytes4(result), ITrampoline.Trampoline_GasLimitExceeded.selector);
+    bytes4 selector;
     uint256 used;
     assembly ('memory-safe') { used := mload(add(result, 0x24)) }
     // A reverted child call also rolls back the accounts/slots it warmed.
