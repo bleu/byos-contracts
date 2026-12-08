@@ -34,10 +34,11 @@ interface IEscrow is IERC20 {
   /**
    * @notice A sub-solver's balance has been debited by the operator
    * @param _subSolver The debited sub-solver
-   * @param _amount The debited amount
+   * @param _amount The actual debited amount, capped at the available balance
+   * @param _shortfall The requested amount that could not be collected
    * @param _reason An identifier for the debit (e.g. tx hash for Track A, claim ID for Track B)
    */
-  event Debited(address indexed _subSolver, uint256 _amount, bytes32 _reason);
+  event Debited(address indexed _subSolver, uint256 _amount, uint256 _shortfall, bytes32 _reason);
 
   /**
    * @notice A sub-solver has withdrawn its remaining balance
@@ -254,9 +255,12 @@ interface IEscrow is IERC20 {
    * @notice Debits a sub-solver's balance
    * @dev Used for revert penalties (Track A) and EBBO passthrough (Track B).
    * Only callable by accounts with OPERATOR_ROLE. Burns ERC20 tokens and
-   * adds the equivalent ETH to accumulatedDebits.
+   * adds the equivalent ETH to accumulatedDebits. Debits the smaller of the requested
+   * amount and the available balance, and emits Debited with the actual amount and shortfall.
+   * The actual amount plus the shortfall always equals the requested amount.
+   * Reverts with Escrow_InsufficientBalance if the available balance is zero.
    * @param _subSolver The sub-solver whose balance to debit
-   * @param _amount The amount to debit in native token
+   * @param _amount The requested amount to debit in native token
    * @param _reason An identifier for the debit (e.g. tx hash for Track A, claim ID for Track B)
    */
   function debit(
