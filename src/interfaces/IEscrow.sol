@@ -33,20 +33,12 @@ interface IEscrow is IERC20 {
 
   /**
    * @notice The operator attempted a debit, including when no collateral was collected
-   * @param _subSolver The sub-solver whose balance was debited
-   * @param _requested The requested debit amount
-   * @param _collected The amount burned and added to the debit pool
+   * @param _subSolver The debited sub-solver
+   * @param _amount The actual debited amount, capped at the available balance
+   * @param _shortfall The requested amount that could not be collected
    * @param _reason An identifier for the debit (e.g. tx hash for Track A, claim ID for Track B)
    */
-  event Debited(address indexed _subSolver, uint256 _requested, uint256 _collected, bytes32 _reason);
-
-  /**
-   * @notice A debit could not collect the full requested amount
-   * @param _subSolver The sub-solver whose balance was debited
-   * @param _uncollected The requested amount minus the amount collected, in native token
-   * @param _reason The same debit identifier as in Debited
-   */
-  event DebitShortfallReported(address indexed _subSolver, uint256 _uncollected, bytes32 _reason);
+  event Debited(address indexed _subSolver, uint256 _amount, uint256 _shortfall, bytes32 _reason);
 
   /**
    * @notice A sub-solver has withdrawn its remaining balance
@@ -353,12 +345,14 @@ interface IEscrow is IERC20 {
   /**
    * @notice Debits a sub-solver's balance
    * @dev Used for revert penalties (Track A) and EBBO passthrough (Track B).
-   * Only callable by accounts with OPERATOR_ROLE. Collects up to the account's balance,
-   * burns the collected tokens, and adds the equivalent ETH to accumulatedDebits.
-   * Emits Debited even when the account has no collateral. Emits DebitShortfallReported
-   * only if the amount collected is less than requested.
+   * Only callable by accounts with OPERATOR_ROLE. Burns ERC20 tokens and
+   * adds the equivalent ETH to accumulatedDebits. Debits the smaller of the requested
+   * amount and the available balance, and emits Debited with the actual amount and shortfall.
+   * The actual amount plus the shortfall always equals the requested amount.
+   * Emits Debited even when the available balance or requested amount is zero;
+   * an empty balance reports zero collected and the full requested amount as shortfall.
    * @param _subSolver The sub-solver whose balance to debit
-   * @param _amount The requested amount in native token
+   * @param _amount The requested amount to debit in native token
    * @param _reason An identifier for the debit (e.g. tx hash for Track A, claim ID for Track B)
    */
   function debit(

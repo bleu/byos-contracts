@@ -30,7 +30,7 @@ Pause, a freeze on either party, or a pending withdrawal on either party blocks 
 
 ### Off-chain transfer-chain debit enforcement
 
-Escrow collects up to the account's available balance. It emits `Debited` with the requested and collected amounts even when it collects zero. If the amounts differ, it also emits `DebitShortfallReported` with the uncollected amount and the same debit reason. A successful receipt alone does not show that BYOS collected the full amount.
+See [ADR-0012](0012-capped-debits-and-shortfall-events.md) for debit collection and shortfall reporting.
 
 If a shortfall remains, BYOS traces completed ERC-20 `Transfer` events. BYOS can debit recipients for penalties the original sender incurred before the transfer, up to the collateral traced to each recipient. BYOS absorbs any unrecovered amount. The trace and recipient cap are enforced by the BYOS service; the contract does not assign liability or enforce limits based on transfer history. Recipient acceptance prevents unsolicited exposure through a transfer.
 

@@ -157,10 +157,10 @@ contract Escrow is ERC20, AccessControlDefaultAdminRules, IEscrow {
   ) external onlyRole(OPERATOR_ROLE) {
     uint256 _balance = balanceOf(_subSolver);
     uint256 _collected = _amount < _balance ? _amount : _balance;
+    uint256 _shortfall = _amount - _collected;
     if (_collected != 0) _burn(_subSolver, _collected);
     accumulatedDebits += _collected;
-    emit Debited(_subSolver, _amount, _collected, _reason);
-    if (_collected < _amount) emit DebitShortfallReported(_subSolver, _amount - _collected, _reason);
+    emit Debited(_subSolver, _collected, _shortfall, _reason);
   }
 
   /// @inheritdoc IEscrow

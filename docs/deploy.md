@@ -56,8 +56,6 @@ TrampolineFactory deployed at: 0x...
 
 **Save both addresses.** You will need them to configure the BYOS service. Confirm that `transferCooldownPeriod()` returns the configured value.
 
-Before enabling settlement submission on this generation, update the BYOS service to decode `Debited(subSolver, requested, collected, reason)` for the new Escrow. A successful debit can collect less than requested. Reconcile the debit with the collected amount. `DebitShortfallReported(subSolver, uncollected, reason)` reports a nonzero shortfall in the same transaction. See [ADR-0007](adr/0007-erc20-escrow-token.md) for transfer-chain debit policy.
-
 ## Verify contracts
 
 Verify the contracts on the block explorer. This step is recommended but not required.
