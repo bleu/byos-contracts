@@ -911,6 +911,48 @@ contract TrampolineTest is Test {
     assertTrue(contractTrampoline.noncesUsed(proposal.nonce));
   }
 
+  function test_eoa_signature_is_rejected_by_contract_instance_with_same_approved_digest() public {
+    MockERC1271Signer signer = new MockERC1271Signer();
+    Trampoline contractTrampoline = Trampoline(payable(factory.ensureDeployed(address(signer))));
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    signer.approveDigest(ProposalSigning.digest(trampoline.DOMAIN_SEPARATOR(), proposal, route));
+
+    vm.prank(settlement, submitter);
+    vm.expectRevert(ITrampoline.Trampoline_InvalidSignature.selector);
+    contractTrampoline.execute(proposal, route, signature);
+    assertFalse(contractTrampoline.noncesUsed(proposal.nonce));
+
+    sellToken.mint(address(trampoline), SELL_AMOUNT);
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.Executed(proposal.orderUidHash, BUY_AMOUNT, BUY_AMOUNT, BUY_AMOUNT);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+  }
+
+  function test_signature_using_current_chain_id_instead_of_frozen_chain_id_is_rejected() public {
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
+    vm.chainId(block.chainid + 1);
+    bytes32 changedChainDomain = keccak256(
+      abi.encode(
+        keccak256('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)'),
+        keccak256('BYOS'),
+        keccak256('0.1'),
+        block.chainid,
+        address(trampoline)
+      )
+    );
+    bytes32 digest = ProposalSigning.digest(changedChainDomain, proposal, route);
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(subSolverKey, digest);
+
+    vm.prank(settlement, submitter);
+    vm.expectRevert(ITrampoline.Trampoline_InvalidSignature.selector);
+    trampoline.execute(proposal, route, abi.encodePacked(r, s, v));
+    assertFalse(trampoline.noncesUsed(proposal.nonce));
+  }
+
   function test_factory_domain_signature_is_rejected() public {
     ITrampoline.Proposal memory proposal = _proposal();
     ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);

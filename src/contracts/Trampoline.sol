@@ -147,7 +147,7 @@ contract Trampoline is ITrampoline {
   }
 
   /// @dev Verifies the sub-solver's EIP-712 signature over the proposal and
-  /// interactions using inline assembly for hashing and raw ecrecover
+  /// interactions using inline assembly for hashing and EOA/EIP-1271 signature verification
   function _verifySignature(
     Proposal calldata _proposal,
     Interaction[] calldata _interactions,

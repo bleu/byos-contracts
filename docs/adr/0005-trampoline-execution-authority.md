@@ -53,7 +53,7 @@ This deliberately accepts fork replay risk: an unexpired proposal with an unused
 
 The factory exposes domain fields through ERC-5267 but does not expose a domain hash, since it does not verify proposals. Proposal signers and service verification must use the instance domain. Both contract interfaces inherit ERC-5267 so clients can discover the fields without hardcoding the domain; the instance also exposes its frozen hash through `DOMAIN_SEPARATOR()`.
 
-**Specification synchronization:** This audit remediation intentionally contradicts the shared specification's current factory-scoped `verifyingContract` in `#proposal-schema`. The normative specification and off-chain service must be updated in their own repositories before rollout; this contracts change does not update the pinned `docs/shared` submodule.
+**Specification synchronization:** The shared specification is updated with this remediation in [byos-docs PR #38](https://github.com/bleu/byos-docs/pull/38), pinned in `docs/shared`. Proposal signers and service verification must roll out the matching instance-domain changes before operating the new deployment generation.
 
 ### Nonces: replay protection and cancellation scope
 
@@ -65,7 +65,7 @@ Keep unordered nonces as both replay protection and cancellation identifiers. Re
 
 Restricting to BYOS-known venues (structured routes) would defeat the permissionless any-DEX value proposition. [ADR-0001](0001-trampoline-topology.md) resolved that per-instance isolation is the robust containment layer, and the approve-filter is best-effort defense-in-depth. The sub-solver is fully responsible for the complete route, including required hooks and approvals. BYOS can only accept or reject at gatekeeping, never patch.
 
-The EIP-712 signed struct is `ProposalData` with seven fields: `orderUidHash`, `sellAmount`, `minBuyAmount`, `quoteBuyAmount`, `interactionsHash`, `validUntil`, `nonce`. The Solidity `Proposal` struct omits `interactionsHash` (recomputed on-chain from the interactions supplied at execution time). The `minBuyAmount`/`quoteBuyAmount` split allows sub-solvers to opt into loose slippage — see [ADR-0003](0003-trampoline-deployment-settlement-integration.md) for the floor/ceiling semantics. See the specification for the full domain separator and nonce semantics.
+The EIP-712 signed struct is `ProposalData` with nine fields: `orderUidHash`, `sellToken`, `buyToken`, `sellAmount`, `minBuyAmount`, `quoteBuyAmount`, `interactionsHash`, `validUntil`, `nonce`. The Solidity `Proposal` struct omits `interactionsHash` (recomputed on-chain from the interactions supplied at execution time). The `minBuyAmount`/`quoteBuyAmount` split allows sub-solvers to opt into loose slippage — see [ADR-0003](0003-trampoline-deployment-settlement-integration.md) for the floor/ceiling semantics. See the specification for the full domain separator and nonce semantics.
 
 ## Alternatives considered
 
