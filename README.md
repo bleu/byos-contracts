@@ -6,7 +6,7 @@ Solidity contracts for the **Bring Your Own Solver (BYOS)** project — a bonded
 
 | Contract | Status | Description |
 |----------|--------|-------------|
-| [Escrow](src/contracts/Escrow.sol) | implemented | Per-chain, native-token collateral keyed by sub-solver address. Deposits, capped debits, delayed transfers with recipient acceptance, freeze/unfreeze, and all-or-nothing withdrawal with cooldown. |
+| [Escrow](src/contracts/Escrow.sol) | implemented | Per-chain, native-token collateral keyed by sub-solver address. Deposits, capped debits, delayed transfers, freeze/unfreeze, and all-or-nothing withdrawal with cooldown. |
 | [Trampoline](src/contracts/Trampoline.sol) | implemented | Per-sub-solver execution sandbox: verifies the sub-solver's EIP-712 proposal signature (including the route hash and expiry), runs the signed route in a fund-less context, sweeps its full remaining balance of both trade tokens back to `GPv2Settlement` (native ETH via the `0xeee…` marker), and reverts unless the settlement's buy-token balance grew by at least the signed `buyAmount` floor. Immutable, no admin key. |
 | [TrampolineFactory](src/contracts/TrampolineFactory.sol) | implemented | CREATE2 deployer for Trampoline instances (salt = sub-solver address) and the EIP-712 domain anchor for proposal signatures. `ensureDeployed` is idempotent and permissionless. |
 
@@ -25,11 +25,11 @@ See [`docs/adr/`](docs/adr/) for architecture decision records:
 
 ## Transfer Escrow collateral
 
-1. The sender calls `requestTransfer(recipient, amount)`. As with a withdrawal request, Escrow sets the sender's `effectiveBalance` to zero immediately and keeps it at zero while the request is pending. The BYOS service must use this value to check eligibility for new proposals. The tokens stay in the sender's `balanceOf` and remain available for debit until acceptance.
-2. The recipient checks `transferRequest(sender)` and waits for `transferCooldownPeriod()` to elapse. The recipient calls `acceptTransfer(sender, id)` to receive the exact amount. If the sender's balance is too low, acceptance fails and the request stays open. Escrow blocks requests and acceptance during pause and if either account is frozen or has a pending withdrawal.
-3. The sender can call `cancelTransfer(id)` at any time before acceptance. Requesting a withdrawal also cancels any outgoing transfer. ERC-20 `transfer`, `transferFrom`, and `approve` revert.
+1. The sender calls `requestTransfer(recipient, amount)`. The sender's `effectiveBalance` drops to zero. The BYOS service must use this value to reject new proposals from the sender. The tokens stay in the sender's `balanceOf` and remain available for debit until execution.
+2. After `transferCooldownPeriod()` elapses, anyone can call `executeTransfer(sender, id)`. Read the ID with `transferRequest(sender)`. The request fixes the recipient and amount. The recipient does not need to send a transaction. If the sender's balance is too low, execution fails and the request stays open. Escrow blocks requests and execution during pause and if either account is frozen or has a pending withdrawal.
+3. The sender can call `cancelTransfer(id)` before execution. Requesting a withdrawal also cancels any outgoing transfer. ERC-20 `transfer`, `transferFrom`, and `approve` revert.
 
-**Before accepting collateral:** BYOS can debit the collateral you receive for penalties the sender incurred before the transfer. BYOS service policy caps this exposure at the collateral it traces to you. The contract does not enforce that cap or assign liability. Escrow tokens are intended for collateral migration, including key rotation, and do not support standard ERC-20 trading.
+**Recipient exposure:** BYOS can debit the collateral you receive for penalties the sender incurred before the transfer. BYOS service policy caps this exposure at the collateral it traces to you. The contract does not enforce that cap or assign liability. Escrow tokens are intended for collateral migration, including key rotation, and do not support standard ERC-20 trading.
 
 ## Development
 

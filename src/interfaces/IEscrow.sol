@@ -10,9 +10,9 @@ import {ITrampolineFactory} from 'interfaces/ITrampolineFactory.sol';
  * @author CoW Protocol Developers
  * @notice Per-chain, native-token ERC20 escrow holding sub-solver collateral keyed by sub-solver
  * address. Tokens are minted 1:1 with deposited ETH and burned on withdrawal or debit.
- * Sub-solvers may request transfers to migrate collateral (e.g. key rotation). Only the named
- * recipient can accept after the transfer cooldown. Acceptance moves collateral and deploys
- * a Trampoline for the recipient. ERC20 transfer and transferFrom cannot move collateral.
+ * Sub-solvers may request transfers to migrate collateral (e.g. key rotation). Anyone can
+ * execute a request after the transfer cooldown. Execution moves collateral to the named
+ * recipient and deploys their Trampoline if needed. Standard ERC20 transfers and approvals revert.
  * The operator (OPERATOR_ROLE) holds exclusive debit authority for revert penalties
  * (Track A) and EBBO passthrough (Track B). Debited funds are swept to the default admin.
  * Access control is provided by OpenZeppelin's AccessControlDefaultAdminRules:
@@ -81,7 +81,7 @@ interface IEscrow is IERC20 {
   /**
    * @notice A sub-solver requested a collateral transfer without moving tokens
    * @param _sender The sub-solver that requested the transfer
-   * @param _recipient The only account that can accept the transfer
+   * @param _recipient The account that receives the collateral
    * @param _id The unique request ID
    * @param _amount The amount requested
    */
@@ -160,7 +160,7 @@ interface IEscrow is IERC20 {
   error Escrow_TransferCooldownNotElapsed();
 
   /**
-   * @notice Throws if an ERC20 transfer does not go through request and acceptance
+   * @notice Throws if a caller uses a standard ERC20 transfer to move collateral
    */
   error Escrow_TransferRequestRequired();
 
@@ -178,11 +178,6 @@ interface IEscrow is IERC20 {
    * @notice Throws if the sender has no pending transfer with the given ID
    */
   error Escrow_NoTransferRequest();
-
-  /**
-   * @notice Throws if an account other than the named recipient tries to accept a transfer
-   */
-  error Escrow_NotTransferRecipient();
 
   /**
    * @notice Throws if the transfer recipient is the zero address or the sender
@@ -246,7 +241,7 @@ interface IEscrow is IERC20 {
   /**
    * @notice A pending collateral transfer
    * @param id The unique request ID
-   * @param recipient The only account that can accept the transfer
+   * @param recipient The account that receives the collateral
    * @param amount The amount requested
    * @param requestedAt The request timestamp in seconds
    */
@@ -301,7 +296,7 @@ interface IEscrow is IERC20 {
   function cooldownPeriod() external view returns (uint256 _cooldownPeriod);
 
   /**
-   * @notice Returns the seconds a recipient must wait before accepting a transfer request
+   * @notice Returns the wait in seconds between a transfer request and execution
    * @return _period The transfer cooldown period in seconds
    */
   function transferCooldownPeriod() external view returns (uint256 _period);
@@ -432,8 +427,8 @@ interface IEscrow is IERC20 {
    * @notice Requests a transfer of the caller's collateral to a named recipient
    * @dev Leaves the collateral in the caller's balance and available for debit.
    * Blocked during pause or if either account is frozen or has a pending withdrawal.
-   * @param _recipient The only account that can accept the transfer
-   * @param _amount The amount to transfer on acceptance
+   * @param _recipient The account that receives the collateral
+   * @param _amount The amount to transfer on execution
    * @return _id The unique request ID
    */
   function requestTransfer(
@@ -442,14 +437,14 @@ interface IEscrow is IERC20 {
   ) external returns (uint256 _id);
 
   /**
-   * @notice Accepts a collateral transfer after the transfer cooldown
-   * @dev Only the named recipient can accept. A successful call moves the full requested amount
-   * and deploys the recipient's Trampoline if needed. Blocked during pause or if either account
-   * is frozen or has a pending withdrawal.
+   * @notice Executes a collateral transfer after the transfer cooldown
+   * @dev Anyone can call. A successful call moves the full requested amount to the named recipient
+   * and deploys their Trampoline if needed. Blocked during pause or if either account is frozen
+   * or has a pending withdrawal.
    * @param _sender The sub-solver that requested the transfer
-   * @param _id The ID of the request to accept
+   * @param _id The ID of the request to execute
    */
-  function acceptTransfer(
+  function executeTransfer(
     address _sender,
     uint256 _id
   ) external;

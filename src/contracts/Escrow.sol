@@ -56,7 +56,7 @@ contract Escrow is ERC20, AccessControlDefaultAdminRules, IEscrow {
    * Includes every address that can be `tx.origin` of a settlement: the allow-listed solver EOA
    * and, when submitting through CoW's Solver7702Delegate, each approved auxiliary account (ADR-0005)
    * @param _cooldownPeriod Time in seconds a sub-solver must wait after requesting withdrawal
-   * @param _transferCooldownPeriod Time in seconds a recipient must wait before accepting a transfer
+   * @param _transferCooldownPeriod Time in seconds between a transfer request and execution
    * @param _settlement GPv2Settlement address baked into the factory and its instances
    * @param _name ERC20 token name (e.g. "BYOS Escrow" or "BYOS Escrow (Gnosis)")
    * @param _symbol ERC20 token symbol (e.g. "BYOS")
@@ -85,7 +85,7 @@ contract Escrow is ERC20, AccessControlDefaultAdminRules, IEscrow {
     TRAMPOLINE_FACTORY = new TrampolineFactory(_settlement);
   }
 
-  /// @dev Only acceptTransfer can move collateral between accounts.
+  /// @dev Only executeTransfer can move collateral between accounts.
   function _update(
     address _from,
     address _to,
@@ -259,22 +259,6 @@ contract Escrow is ERC20, AccessControlDefaultAdminRules, IEscrow {
   }
 
   /// @inheritdoc IEscrow
-  function acceptTransfer(
-    address _sender,
-    uint256 _id
-  ) external {
-    TransferRequest memory _request = _transferRequests[_sender];
-    if (_request.id == 0 || _request.id != _id) revert Escrow_NoTransferRequest();
-    if (_request.recipient != msg.sender) revert Escrow_NotTransferRecipient();
-    if (block.timestamp < _request.requestedAt + transferCooldownPeriod) revert Escrow_TransferCooldownNotElapsed();
-    _checkTransferAllowed(_sender, msg.sender, _request.amount);
-
-    delete _transferRequests[_sender];
-    super._update(_sender, msg.sender, _request.amount);
-    TRAMPOLINE_FACTORY.ensureDeployed(msg.sender);
-  }
-
-  /// @inheritdoc IEscrow
   function cancelTransfer(
     uint256 _id
   ) external {
@@ -291,6 +275,21 @@ contract Escrow is ERC20, AccessControlDefaultAdminRules, IEscrow {
   }
 
   // --- Anyone ---
+
+  /// @inheritdoc IEscrow
+  function executeTransfer(
+    address _sender,
+    uint256 _id
+  ) external {
+    TransferRequest memory _request = _transferRequests[_sender];
+    if (_request.id == 0 || _request.id != _id) revert Escrow_NoTransferRequest();
+    if (block.timestamp < _request.requestedAt + transferCooldownPeriod) revert Escrow_TransferCooldownNotElapsed();
+    _checkTransferAllowed(_sender, _request.recipient, _request.amount);
+
+    delete _transferRequests[_sender];
+    super._update(_sender, _request.recipient, _request.amount);
+    TRAMPOLINE_FACTORY.ensureDeployed(_request.recipient);
+  }
 
   /// @inheritdoc IEscrow
   function deposit(

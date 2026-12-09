@@ -10,7 +10,7 @@ contract IntegrationTest is EscrowTestBase {
     assertInvariant();
   }
 
-  function test_accepted_transfer_preserves_backing_after_debit() public {
+  function test_transfer_preserves_backing_after_debit() public {
     escrow.deposit{value: 10 ether}(subSolver);
     escrow.deposit{value: 5 ether}(subSolver2);
 
@@ -20,8 +20,7 @@ contract IntegrationTest is EscrowTestBase {
     escrow.debit(subSolver, 2 ether, keccak256('reason'));
 
     vm.warp(block.timestamp + TRANSFER_COOLDOWN);
-    vm.prank(subSolver2);
-    escrow.acceptTransfer(subSolver, id);
+    escrow.executeTransfer(subSolver, id);
 
     assertEq(escrow.balanceOf(subSolver), 5 ether);
     assertEq(escrow.balanceOf(subSolver2), 8 ether);
