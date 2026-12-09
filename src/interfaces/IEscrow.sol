@@ -32,7 +32,7 @@ interface IEscrow is IERC20 {
   event Deposited(address indexed _subSolver, uint256 _amount);
 
   /**
-   * @notice A sub-solver's balance has been debited by the operator
+   * @notice The operator attempted a debit, including when no collateral was collected
    * @param _subSolver The debited sub-solver
    * @param _amount The actual debited amount, capped at the available balance
    * @param _shortfall The requested amount that could not be collected
@@ -258,7 +258,8 @@ interface IEscrow is IERC20 {
    * adds the equivalent ETH to accumulatedDebits. Debits the smaller of the requested
    * amount and the available balance, and emits Debited with the actual amount and shortfall.
    * The actual amount plus the shortfall always equals the requested amount.
-   * Reverts with Escrow_InsufficientBalance if the available balance is zero.
+   * Emits Debited even when the available balance or requested amount is zero;
+   * an empty balance reports zero collected and the full requested amount as shortfall.
    * @param _subSolver The sub-solver whose balance to debit
    * @param _amount The requested amount to debit in native token
    * @param _reason An identifier for the debit (e.g. tx hash for Track A, claim ID for Track B)

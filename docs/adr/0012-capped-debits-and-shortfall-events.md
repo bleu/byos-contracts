@@ -20,9 +20,10 @@ in the existing debit event so service accounting can distinguish requested
 liability from recovered funds using the transaction receipt. Keep the ledger
 minimal: no outstanding-debt storage and no follow-up collection obligation.
 
-Retain the empty-balance revert so an attempt with no available collateral does
-not create a successful collection record. Preserve zero-amount requests against
-funded balances.
+Accept empty-balance debits so every authorized attempt can leave receipt-based
+evidence of the unrecovered amount. A successful transaction records the outcome
+of the attempt, not a guarantee that collateral was collected. Preserve zero-amount
+requests, including against empty balances.
 
 ## Alternatives considered
 
@@ -30,6 +31,8 @@ funded balances.
   until the transaction executes.
 - **Emit only the collected amount.** Rejected: receipt consumers would need the
   transaction input to discover the unrecovered amount.
+- **Revert on an empty balance.** Rejected: hides zero-collection outcomes from
+  receipt-based accounting and requires a separate service path for exhausted collateral.
 - **Track outstanding debt on-chain.** Rejected: contradicts the shared shortfall
   policy and adds state unrelated to the Escrow's ledger responsibilities.
 
@@ -38,6 +41,6 @@ funded balances.
 - The contract guarantees collected amount plus shortfall equals the request;
   service consumers trust that guarantee.
 - The debit event signature changes. Consumers must use the matching interface.
-- A successful partial collection completes that chargeable event. The service
+- A successful partial or zero collection completes that chargeable event. The service
   records the loss separately instead of charging it again after a top-up.
 - Owner withdrawals accumulate only recovered funds; the supply invariant holds.

@@ -137,7 +137,7 @@ contract TransferTest is EscrowTestBase {
   function test_transfer_front_runs_debit() public {
     // Gap G7: between a revert event and the operator calling pause/freeze,
     // a sub-solver can transfer its balance to a fresh address, making the
-    // operator's debit fail. The mitigation path is freeze + debit the new address.
+    // operator's debit collect nothing. The mitigation path is freeze + debit the new address.
     address freshAddr = makeAddr('freshAddr');
     escrow.deposit{value: 10 ether}(subSolver);
 
@@ -145,9 +145,10 @@ contract TransferTest is EscrowTestBase {
     vm.prank(subSolver);
     escrow.transfer(freshAddr, 10 ether);
 
-    // Operator's debit on the original address fails — balance is gone
+    // Operator's debit on the original address reports the full shortfall — balance is gone
+    vm.expectEmit(true, false, false, true, address(escrow));
+    emit IEscrow.Debited(subSolver, 0, 10 ether, keccak256('revert-penalty'));
     vm.prank(op);
-    vm.expectRevert(IEscrow.Escrow_InsufficientBalance.selector);
     escrow.debit(subSolver, 10 ether, keccak256('revert-penalty'));
 
     // Mitigation: operator freezes the new address and debits it
