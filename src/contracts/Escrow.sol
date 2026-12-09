@@ -198,6 +198,14 @@ contract Escrow is ERC20, AccessControlDefaultAdminRules, IEscrow {
   // --- Sub-solver ---
 
   /// @inheritdoc IEscrow
+  function approve(
+    address,
+    uint256
+  ) public pure override(ERC20, IEscrow) returns (bool) {
+    revert Escrow_ApprovalUnsupported();
+  }
+
+  /// @inheritdoc IEscrow
   function requestWithdrawal() external {
     if (withdrawalRequestedAt[msg.sender] != 0) revert Escrow_WithdrawalAlreadyRequested();
     if (balanceOf(msg.sender) == 0) revert Escrow_InsufficientBalance();

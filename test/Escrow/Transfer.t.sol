@@ -36,6 +36,7 @@ contract TransferTest is EscrowTestBase {
     emit IERC20.Transfer(subSolver, subSolver2, 4 ether);
     vm.prank(subSolver2);
     escrow.acceptTransfer(subSolver, id);
+    _expectAcceptanceBlocked(id, IEscrow.Escrow_NoTransferRequest.selector);
 
     assertEq(escrow.transferRequest(subSolver).id, 0);
     assertEq(escrow.balanceOf(subSolver), 6 ether);
@@ -53,6 +54,50 @@ contract TransferTest is EscrowTestBase {
     vm.prank(subSolver);
     vm.expectRevert(IEscrow.Escrow_NotTransferRecipient.selector);
     escrow.acceptTransfer(subSolver, id);
+  }
+
+  function test_contract_recipient_can_accept_transfer() public {
+    TransferRecipient recipient = new TransferRecipient();
+    address predicted = factory.addressOf(address(recipient));
+    escrow.deposit{value: 10 ether}(subSolver);
+    vm.prank(subSolver);
+    uint256 id = escrow.requestTransfer(address(recipient), 4 ether);
+
+    vm.warp(block.timestamp + TRANSFER_COOLDOWN);
+    recipient.acceptTransfer(escrow, subSolver, id);
+
+    assertEq(escrow.balanceOf(address(recipient)), 4 ether);
+    assertGt(predicted.code.length, 0);
+  }
+
+  function test_request_rejects_invalid_recipient_or_amount() public {
+    escrow.deposit{value: 10 ether}(subSolver);
+    vm.startPrank(subSolver);
+    vm.expectRevert(IEscrow.Escrow_InvalidTransferRecipient.selector);
+    escrow.requestTransfer(address(0), 4 ether);
+    vm.expectRevert(IEscrow.Escrow_InvalidTransferRecipient.selector);
+    escrow.requestTransfer(subSolver, 4 ether);
+    vm.expectRevert(IEscrow.Escrow_ZeroValue.selector);
+    escrow.requestTransfer(subSolver2, 0);
+    vm.expectRevert(IEscrow.Escrow_InsufficientBalance.selector);
+    escrow.requestTransfer(subSolver2, 11 ether);
+    vm.stopPrank();
+
+    assertEq(escrow.transferRequest(subSolver).id, 0);
+  }
+
+  function test_second_request_does_not_replace_pending_transfer() public {
+    escrow.deposit{value: 10 ether}(subSolver);
+    uint256 id = _requestTransfer();
+
+    vm.prank(subSolver);
+    vm.expectRevert(IEscrow.Escrow_TransferAlreadyRequested.selector);
+    escrow.requestTransfer(address(this), 3 ether);
+
+    IEscrow.TransferRequest memory request = escrow.transferRequest(subSolver);
+    assertEq(request.id, id);
+    assertEq(request.recipient, subSolver2);
+    assertEq(request.amount, 4 ether);
   }
 
   function test_sender_can_cancel_transfer_while_paused_and_frozen() public {
@@ -116,6 +161,12 @@ contract TransferTest is EscrowTestBase {
     vm.prank(op);
     escrow.pause();
     _expectAcceptanceBlocked(id, IEscrow.Escrow_EnforcedPause.selector);
+
+    vm.prank(op);
+    escrow.unpause();
+    vm.prank(subSolver2);
+    escrow.acceptTransfer(subSolver, id);
+    assertEq(escrow.balanceOf(subSolver2), 4 ether);
   }
 
   function test_freeze_blocks_request_and_acceptance_for_both_parties() public {
@@ -138,6 +189,10 @@ contract TransferTest is EscrowTestBase {
       vm.prank(op);
       escrow.unfreeze(parties[i]);
     }
+
+    vm.prank(subSolver2);
+    escrow.acceptTransfer(subSolver, id);
+    assertEq(escrow.balanceOf(subSolver2), 4 ether);
   }
 
   function test_recipient_withdrawal_blocks_request_and_acceptance() public {
@@ -156,6 +211,12 @@ contract TransferTest is EscrowTestBase {
     vm.prank(subSolver2);
     escrow.requestWithdrawal();
     _expectAcceptanceBlocked(id, IEscrow.Escrow_WithdrawalPending.selector);
+
+    vm.startPrank(subSolver2);
+    escrow.cancelWithdrawal();
+    escrow.acceptTransfer(subSolver, id);
+    vm.stopPrank();
+    assertEq(escrow.balanceOf(subSolver2), 9 ether);
   }
 
   function test_pending_transfer_leaves_collateral_available_for_debit() public {
@@ -205,5 +266,15 @@ contract TransferTest is EscrowTestBase {
     vm.prank(subSolver2);
     vm.expectRevert(_error);
     escrow.acceptTransfer(subSolver, _id);
+  }
+}
+
+contract TransferRecipient {
+  function acceptTransfer(
+    IEscrow _escrow,
+    address _sender,
+    uint256 _id
+  ) external {
+    _escrow.acceptTransfer(_sender, _id);
   }
 }

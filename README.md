@@ -27,7 +27,7 @@ See [`docs/adr/`](docs/adr/) for architecture decision records:
 
 1. The sender calls `requestTransfer(recipient, amount)`. As with a withdrawal request, Escrow sets the sender's `effectiveBalance` to zero immediately and keeps it at zero while the request is pending. The BYOS service must use this value to check eligibility for new proposals. The tokens stay in the sender's `balanceOf` and remain available for debit until acceptance.
 2. The recipient checks `transferRequest(sender)` and waits for `transferCooldownPeriod()` to elapse. The recipient calls `acceptTransfer(sender, id)` to receive the exact amount. If the sender's balance is too low, acceptance fails and the request stays open. Escrow blocks requests and acceptance during pause and if either account is frozen or has a pending withdrawal.
-3. The sender can call `cancelTransfer(id)` at any time before acceptance. Requesting a withdrawal also cancels any outgoing transfer. ERC-20 `transfer` and `transferFrom` cannot move Escrow tokens.
+3. The sender can call `cancelTransfer(id)` at any time before acceptance. Requesting a withdrawal also cancels any outgoing transfer. ERC-20 `transfer`, `transferFrom`, and `approve` revert.
 
 **Before accepting collateral:** BYOS can debit the collateral you receive for penalties the sender incurred before the transfer. BYOS service policy caps this exposure at the collateral it traces to you. The contract does not enforce that cap or assign liability. Escrow tokens are intended for collateral migration, including key rotation, and do not support standard ERC-20 trading.
 

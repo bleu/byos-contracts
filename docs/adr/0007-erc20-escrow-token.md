@@ -4,50 +4,38 @@ Status: accepted
 
 Spec: [Withdrawal and freeze](https://bleu.github.io/byos-docs/design-document#withdrawal-and-freeze)
 
-> Extends [ADR-0002](0002-escrow-contract.md). The shared specification must be updated before rollout of the delayed transfer and capped debit interface described here.
+> Extends [ADR-0002](0002-escrow-contract.md). Its decisions remain in effect unless this ADR changes them.
 
 ## Context
 
-[ADR-0002](0002-escrow-contract.md) tracks collateral by sub-solver address. Without transfers, rotating a sub-solver's signing key requires a full withdrawal and deposit, which leaves the sub-solver without usable collateral during the withdrawal cooldown.
-
-Transfers avoid this withdrawal and deposit cycle. Audit finding M1 showed that immediate transfers reduce the time the operator has to debit the sender. A recipient also needs a way to decline collateral that can be debited for earlier penalties.
+Collateral transfers let sub-solvers rotate keys without withdrawing and depositing again. Immediate transfers could move collateral before the operator had time to debit it. Recipients also need a way to decline collateral that can be debited for the sender's earlier penalties.
 
 ## Decision
 
-### ERC20 as the balance model
+### Collateral and transfers
 
-Escrow tokens are minted 1:1 with deposited ETH and burned on withdrawal or debit. `balanceOf` is the source of truth for collateral. A request moves no tokens, so the accounting invariant is unchanged: `totalSupply() + accumulatedDebits == address(this).balance` for ETH held through normal operations.
+Escrow tokens are minted 1:1 with deposited ETH and burned on withdrawal or debit. For ETH held through normal operations, `totalSupply() + accumulatedDebits == address(this).balance`.
 
-### Delayed transfers with recipient acceptance
+A transfer request leaves the collateral available for debit at the sender's address. The separate transfer cooldown gives the operator time to collect. Only the named recipient can accept after the cooldown. Acceptance moves the full requested amount and deploys the recipient's Trampoline if needed. See the [transfer instructions](../../README.md#transfer-escrow-collateral).
 
-A sender can have one pending transfer. The named recipient accepts the exact request ID after the transfer cooldown. The separate transfer cooldown gives the operator time to debit the sender for existing obligations. The sender's `effectiveBalance` is zero while the request is pending, so BYOS can stop accepting new proposals without changing the balance available for debit. BYOS must continue to track in-flight settlements and penalties.
-
-The sender can cancel or start a withdrawal without the recipient's cooperation. Starting a withdrawal cancels the sender's outgoing transfer. An underfunded request stays open, so the sender can cancel it or add collateral to make it executable again. Pending requests have no expiry. See [the transfer instructions](../../README.md#transfer-escrow-collateral) for the user flow.
+Standard ERC20 transfers and approvals revert. Escrow tokens are collateral receipts and do not support trading.
 
 ### Pause and freeze
 
-Pause, a freeze on either party, or a pending withdrawal on either party blocks transfer requests and acceptance. Pause and freeze do not reset the transfer cooldown. Deposits to frozen accounts remain available. The operator can still debit during a pause, a freeze, or a pending withdrawal. This lets the operator pause movement, trace completed transfers, and freeze affected accounts before unpausing.
+Pause, a freeze on either account, or a pending withdrawal on either account blocks transfer requests and acceptance. Pause and freeze also block withdrawal execution. Deposits and operator debits stay available during a pause or freeze.
 
-### Off-chain transfer-chain debit enforcement
+### Recipient exposure
 
-See [ADR-0012](0012-capped-debits-and-shortfall-events.md) for debit collection and shortfall reporting.
-
-If a shortfall remains, BYOS traces completed ERC-20 `Transfer` events. BYOS can debit recipients for penalties the original sender incurred before the transfer, up to the collateral traced to each recipient. BYOS absorbs any unrecovered amount. The trace and recipient cap are enforced by the BYOS service; the contract does not assign liability or enforce limits based on transfer history. Recipient acceptance prevents unsolicited exposure through a transfer.
-
-### Key rotation via transfer
-
-The sub-solver requests a transfer to the new key and uses that key to accept it after the delay. On acceptance, Escrow ensures the recipient's Trampoline is deployed. The sub-solver can rotate without withdrawing native collateral, but must wait before submitting proposals against the transferred collateral.
+If a [debit reports a shortfall](0012-capped-debits-and-shortfall-events.md), BYOS traces completed transfers for collateral it can collect. For penalties the sender incurred before the transfer, BYOS can collect from each recipient only up to the collateral traced to that recipient. BYOS absorbs any remaining shortfall. The BYOS service enforces this cap. Escrow does not track transfer history or assign liability.
 
 ## Alternatives considered
 
-- **Dedicated full-balance migration.** Rejected because it would not support partial collateral transfers.
-- **Queueing via ERC-20 `transfer` or `transferFrom`.** Rejected because a successful ERC-20 call would imply that tokens moved at the time of the call. Both calls revert instead. Allowances cannot move collateral.
-- **On-chain provenance tracking.** Rejected because tracing completed transfers can involve several hops, and BYOS is already trusted to apply the debit policy.
-- **OpenZeppelin `ERC20Pausable`.** Rejected because its pause also blocks mints and burns. Deposits and operator debits must remain available during a pause.
+- A full-balance migration call would prevent partial transfers.
+- Queuing a request through `transfer` or `transferFrom` would report success before any collateral moved.
+- On-chain tracing would add state for transfers that can pass through several accounts. BYOS already decides which accounts to debit.
+- OpenZeppelin `ERC20Pausable` would also block mints and burns, which must remain available during a pause.
 
 ## Consequences
 
-- Escrow tokens are restricted collateral receipts. Standard ERC-20 trading and allowance-based transfers are not supported.
-- The BYOS service must recognize the new `Debited` event and reconcile collections before switching to this Escrow generation.
-- The default admin can change the transfer cooldown separately from the withdrawal cooldown. A shorter delay can make an open request ready for acceptance immediately. Set it according to the operator's response time.
-- Pause can stop movement globally. The default admin can replace an operator who abuses pause. Renouncing the default admin removes this ability and prevents debit sweeps.
+- The BYOS service must use `effectiveBalance` for proposal eligibility. A pending outgoing transfer sets it to zero without changing the amount available for debit.
+- The default admin can change the transfer cooldown. A shorter cooldown can make an existing request ready for acceptance immediately.

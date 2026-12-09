@@ -37,11 +37,12 @@ contract ERC20Test is EscrowTestBase {
     vm.startPrank(subSolver);
     vm.expectRevert(IEscrow.Escrow_TransferRequestRequired.selector);
     escrow.transfer(subSolver2, 3 ether);
+    vm.expectRevert(IEscrow.Escrow_ApprovalUnsupported.selector);
     escrow.approve(subSolver2, 5 ether);
     vm.stopPrank();
 
     vm.prank(subSolver2);
-    vm.expectRevert(IEscrow.Escrow_TransferRequestRequired.selector);
+    vm.expectRevert();
     escrow.transferFrom(subSolver, subSolver2, 3 ether);
 
     assertEq(escrow.balanceOf(subSolver), 10 ether);

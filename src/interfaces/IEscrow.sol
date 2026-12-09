@@ -165,6 +165,11 @@ interface IEscrow is IERC20 {
   error Escrow_TransferRequestRequired();
 
   /**
+   * @notice Throws on ERC20 allowance approval
+   */
+  error Escrow_ApprovalUnsupported();
+
+  /**
    * @notice Throws if the sender already has a pending transfer request
    */
   error Escrow_TransferAlreadyRequested();
@@ -323,6 +328,17 @@ interface IEscrow is IERC20 {
   /*///////////////////////////////////////////////////////////////
                                LOGIC
   //////////////////////////////////////////////////////////////*/
+
+  /**
+   * @notice Always reverts because Escrow does not support allowances
+   * @param _spender The proposed spender
+   * @param _amount The proposed allowance
+   * @return _approved Never returned
+   */
+  function approve(
+    address _spender,
+    uint256 _amount
+  ) external pure override returns (bool _approved);
 
   /**
    * @notice Updates the withdrawal cooldown period
