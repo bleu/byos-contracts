@@ -208,7 +208,7 @@ contract GasBenchmark is Test {
       validUntil: block.timestamp + 1 hours,
       nonce: 0
     });
-    bytes32 digest = ProposalSigning.digest(factory.domainSeparator(), proposal_, _route);
+    bytes32 digest = ProposalSigning.digest(trampoline.DOMAIN_SEPARATOR(), proposal_, _route);
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(subSolverKey, digest);
     sig_ = abi.encodePacked(r, s, v);
   }

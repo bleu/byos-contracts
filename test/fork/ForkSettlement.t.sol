@@ -143,7 +143,7 @@ contract ForkSettlementTest is Test {
       nonce: 0
     });
     signed.route = route;
-    bytes32 digest = ProposalSigning.digest(factory.domainSeparator(), signed.data, route);
+    bytes32 digest = ProposalSigning.digest(trampoline.DOMAIN_SEPARATOR(), signed.data, route);
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(subSolverKey, digest);
     signed.signature = abi.encodePacked(r, s, v);
   }

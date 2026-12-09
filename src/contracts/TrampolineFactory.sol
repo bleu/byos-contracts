@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 pragma solidity ^0.8.28;
 
+import {IERC5267} from '@openzeppelin/contracts/interfaces/IERC5267.sol';
 import {EIP712} from '@openzeppelin/contracts/utils/cryptography/EIP712.sol';
 
 import {ITrampolineFactory} from 'interfaces/ITrampolineFactory.sol';
@@ -14,7 +15,7 @@ contract TrampolineFactory is ITrampolineFactory, EIP712 {
   /// @inheritdoc ITrampolineFactory
   address public immutable ESCROW;
 
-  /// @dev Keep CREATE2 init code and signature verification on the same deployment-time domain.
+  /// @dev Preserve the factory domain for introspection; proposals use each instance domain.
   bytes32 private immutable _DOMAIN_SEPARATOR;
 
   /// @dev Domain introspection must report the chain ID used by the frozen separator.
@@ -41,7 +42,7 @@ contract TrampolineFactory is ITrampolineFactory, EIP712 {
   ) external returns (address _instance) {
     _instance = addressOf(_subSolver);
     if (_instance.code.length == 0) {
-      new Trampoline{salt: bytes32(uint256(uint160(_subSolver)))}(_subSolver, SETTLEMENT, _DOMAIN_SEPARATOR, ESCROW);
+      new Trampoline{salt: bytes32(uint256(uint160(_subSolver)))}(_subSolver, SETTLEMENT, _CHAIN_ID, ESCROW);
       emit TrampolineDeployed(_subSolver, _instance);
     }
   }
@@ -55,7 +56,7 @@ contract TrampolineFactory is ITrampolineFactory, EIP712 {
   function eip712Domain()
     public
     view
-    override
+    override(EIP712, IERC5267)
     returns (
       bytes1 _fields,
       string memory _name,
@@ -74,9 +75,8 @@ contract TrampolineFactory is ITrampolineFactory, EIP712 {
   function addressOf(
     address _subSolver
   ) public view returns (address _trampoline) {
-    bytes32 _initCodeHash = keccak256(
-      abi.encodePacked(type(Trampoline).creationCode, abi.encode(_subSolver, SETTLEMENT, _DOMAIN_SEPARATOR, ESCROW))
-    );
+    bytes32 _initCodeHash =
+      keccak256(abi.encodePacked(type(Trampoline).creationCode, abi.encode(_subSolver, SETTLEMENT, _CHAIN_ID, ESCROW)));
     _trampoline = address(
       uint160(
         uint256(

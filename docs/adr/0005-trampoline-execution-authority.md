@@ -43,11 +43,17 @@ Why not BYOS-unilateral:
 
 Once BYOS settles a proposal, its signature and route are public calldata, so while `validUntil` is live any other allow-listed CoW solver could replay or front-run the `execute` in its own settlement — rerunning the signed route outside BYOS's control and muddying Track A attribution. `execute` therefore also requires `tx.origin` to hold the Escrow's grantable `SUBMITTER_ROLE` — granted at deploy time to the solver EOA and, for parallel submission through CoW's `Solver7702Delegate`, each approved auxiliary account.
 
-### Deployment-time domain
+### Instance-scoped, deployment-time domain
 
-Freeze the factory's domain separator at deployment, including its chain ID, rather than rebuilding it after a chain-ID change. The domain is part of the Trampoline's CREATE2 init code: changing it would project a second address for the same sub-solver, splitting residue, approvals, and nonce state. Freezing it keeps deployment identity consistent with the separator already stored immutably by each Trampoline. Domain introspection must describe that same deployment-time domain.
+Bind proposal signatures to their executing Trampoline rather than sharing a factory domain. The factory-domain design was replaced after audit finding L1 showed that accounts accepting signatures from the same key could authorize the same digest on different instances; independent nonce mappings do not prevent that cross-instance reuse. Instance separation preserves the sub-solver's choice of execution context without changing the proposal payload.
+
+Freeze the factory's chain ID at deployment and pass that value to each instance. Keeping the CREATE2 constructor inputs independent of subsequent chain-ID changes preserves deterministic addresses even for instances deployed later. Compute the instance separator inside its constructor using its own address, avoiding a circular dependency between CREATE2 address prediction and constructor arguments. Introspection must describe the same frozen domain used by verification.
 
 This deliberately accepts fork replay risk: an unexpired proposal with an unused nonce may execute on both branches if the submitter remains authorized on each. Nonce consumption is local to each branch. A chain-ID change therefore requires an operational decision about which deployment to continue using; it does not itself invalidate outstanding signatures.
+
+The factory retains its own domain getter for compatibility, but proposal signers and service verification must use the instance domain. Both contract interfaces inherit ERC-5267 so clients can discover the fields without hardcoding the domain; the instance also exposes its frozen hash through `DOMAIN_SEPARATOR()`.
+
+**Specification synchronization:** This audit remediation intentionally contradicts the shared specification's current factory-scoped `verifyingContract` in `#proposal-schema`. The normative specification and off-chain service must be updated in their own repositories before rollout; this contracts change does not update the pinned `docs/shared` submodule.
 
 ### Nonces: replay protection and cancellation scope
 
@@ -75,7 +81,7 @@ The EIP-712 signed struct is `ProposalData` with seven fields: `orderUidHash`, `
 
 ## Consequences
 
-- **The Trampoline Factory becomes a domain anchor.** The EIP-712 domain binds to the factory address, so old signatures do not verify on a new generation. Redeployment does not revoke signatures on old instances, which retain their original domain and Escrow registry. Retiring a generation requires revoking every `SUBMITTER_ROLE` holder on its Escrow; see [the retirement procedure](../deploy.md#retire-a-deployment-generation). Reuse the existing role boundary rather than adding a separate shutdown flag. Retirement remains reversible by the admin through a new role grant. Sub-solver clients must update their domain configuration for the new generation.
+- **Each Trampoline is its own domain anchor.** Instance-specific domains prevent signatures from being reused across instances accepting the same signing key. A new factory generation produces different instance addresses and therefore different proposal domains. Redeployment does not revoke signatures on old instances, which retain their original domain and Escrow registry. Retiring a generation requires revoking every `SUBMITTER_ROLE` holder on its Escrow; see [the retirement procedure](../deploy.md#retire-a-deployment-generation). Reuse the existing role boundary rather than adding a separate shutdown flag. Retirement remains reversible by the admin through a new role grant. Sub-solver clients and service verification must use each new instance domain; existing signatures cannot be migrated to the new deployment.
 - **Sub-solvers must include all required interactions (hooks, approvals) in their proposals.** The signature covers the complete route; a sub-solver who passes gatekeeping but causes an EBBO violation is still liable (gatekeeping is non-exculpatory per [ADR-0004](0004-penalty-schedule-and-attribution.md)).
 - **The signature address is load-bearing three ways.** One address is the proposal signer, the escrow key, and the Trampoline CREATE2 salt. Rotating a sub-solver key means a new escrow deposit and a new trampoline instance.
 - **BYOS must submit settlements from EOAs holding SUBMITTER_ROLE.** The `tx.origin` gate ties submission to keys the Owner has granted; a submission path where the originating EOA is not a granted key (e.g. a third-party relayer signing with its own key) would fail the gate. Rotation is a `grantRole`/`revokeRole` on the Escrow, not a redeploy.

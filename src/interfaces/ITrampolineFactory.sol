@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 pragma solidity ^0.8.28;
 
+import {IERC5267} from '@openzeppelin/contracts/interfaces/IERC5267.sol';
+
 /**
  * @title BYOS Trampoline Factory
  * @author CoW Protocol Developers
- * @notice CREATE2 deployer for per-sub-solver Trampoline instances and the EIP-712
- * domain anchor for proposal signatures (ADR-0005): signatures verify against this
- * factory's domain, so a factory redeployment cleanly invalidates old signatures.
+ * @notice CREATE2 deployer for per-sub-solver Trampoline instances. Each instance
+ * verifies proposal signatures against its own EIP-712 domain (ADR-0005).
  */
-interface ITrampolineFactory {
+interface ITrampolineFactory is IERC5267 {
   /*///////////////////////////////////////////////////////////////
                               EVENTS
   //////////////////////////////////////////////////////////////*/
@@ -54,16 +55,17 @@ interface ITrampolineFactory {
   ) external returns (address _instance);
 
   /**
-   * @notice Returns the deployment-time EIP-712 domain separator proposal signatures are verified against
-   * @dev Frozen for the factory's lifetime, including after a chain-ID change. This keeps
-   * instance addresses stable but does not invalidate signatures on a changed-ID fork.
+   * @notice Returns the factory's deployment-time EIP-712 domain separator
+   * @dev Frozen for the factory's lifetime, including after a chain-ID change.
+   * The same frozen chain ID is used for instance deployment and address prediction.
+   * Proposal signatures use the instance DOMAIN_SEPARATOR(), not this factory domain.
    * @return _domainSeparator The domain separator
    */
   function domainSeparator() external view returns (bytes32 _domainSeparator);
 
   /**
    * @notice Returns the deterministic CREATE2 address of a sub-solver's Trampoline instance
-   * @dev Uses the frozen deployment-time domain, so the address is stable across chain-ID changes
+   * @dev Uses the frozen factory deployment-time chain ID, so the address is stable across chain-ID changes
    * @param _subSolver The sub-solver to compute the address for
    * @return _trampoline The instance address, deployed or not
    */

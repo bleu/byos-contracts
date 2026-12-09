@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 pragma solidity ^0.8.28;
 
+import {IERC5267} from '@openzeppelin/contracts/interfaces/IERC5267.sol';
+
 /**
  * @dev Marker address GPv2 uses for orders buying native ETH (GPv2Order.BUY_ETH_ADDRESS).
  * The balance-delta check and claim functions handle native ETH instead of ERC-20.
@@ -28,7 +30,7 @@ bytes32 constant PROPOSAL_TYPEHASH = keccak256(
  * dust) are reclaimable by the sub-solver via `claimToken`/`claimTokens`. One
  * immutable instance per sub-solver at a deterministic CREATE2 address (ADR-0001).
  */
-interface ITrampoline {
+interface ITrampoline is IERC5267 {
   /*///////////////////////////////////////////////////////////////
                               EVENTS
   //////////////////////////////////////////////////////////////*/
@@ -170,7 +172,7 @@ interface ITrampoline {
   function SETTLEMENT() external view returns (address _settlement);
 
   /**
-   * @notice Returns the EIP-712 domain separator of the deploying factory (ADR-0005)
+   * @notice Returns this instance's frozen EIP-712 domain separator (ADR-0005)
    * @return _domainSeparator The domain separator proposal signatures are verified against
    */
   // solhint-disable-next-line func-name-mixedcase
