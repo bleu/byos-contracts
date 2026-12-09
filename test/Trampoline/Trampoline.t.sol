@@ -914,7 +914,16 @@ contract TrampolineTest is Test {
   function test_factory_domain_signature_is_rejected() public {
     ITrampoline.Proposal memory proposal = _proposal();
     ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
-    bytes32 digest = ProposalSigning.digest(factory.domainSeparator(), proposal, route);
+    bytes32 factoryDomain = keccak256(
+      abi.encode(
+        keccak256('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)'),
+        keccak256('BYOS'),
+        keccak256('0.1'),
+        block.chainid,
+        address(factory)
+      )
+    );
+    bytes32 digest = ProposalSigning.digest(factoryDomain, proposal, route);
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(subSolverKey, digest);
 
     vm.prank(settlement, submitter);

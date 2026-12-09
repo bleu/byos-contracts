@@ -44,7 +44,6 @@ contract TrampolineFactoryTest is Test {
 
     vm.chainId(block.chainid + 1);
 
-    assertTrue(factory.domainSeparator() != domain);
     assertEq(factory.addressOf(subSolver), instance);
     assertEq(factory.ensureDeployed(subSolver), instance);
     assertEq(Trampoline(payable(instance)).DOMAIN_SEPARATOR(), domain);
@@ -67,7 +66,6 @@ contract TrampolineFactoryTest is Test {
 
   function test_domain_introspection_reports_deployment_chain_after_chain_id_change() public {
     uint256 deploymentChainId = block.chainid;
-    bytes32 domain = factory.domainSeparator();
 
     vm.chainId(deploymentChainId + 1);
 
@@ -86,18 +84,8 @@ contract TrampolineFactoryTest is Test {
     assertEq(verifyingContract, address(factory));
     assertEq(salt, bytes32(0));
     assertEq(extensions.length, 0);
-    assertEq(
-      keccak256(
-        abi.encode(
-          keccak256('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)'),
-          keccak256(bytes(name)),
-          keccak256(bytes(version)),
-          chainId,
-          verifyingContract
-        )
-      ),
-      domain
-    );
+    assertEq(name, 'BYOS');
+    assertEq(version, '0.1');
   }
 
   function test_deployed_instance_wires_immutables() public {
@@ -134,7 +122,6 @@ contract TrampolineFactoryTest is Test {
     ITrampoline first = ITrampoline(factory.ensureDeployed(subSolver));
     ITrampoline second = ITrampoline(factory.ensureDeployed(makeAddr('subSolver2')));
     assertTrue(first.DOMAIN_SEPARATOR() != second.DOMAIN_SEPARATOR());
-    assertTrue(first.DOMAIN_SEPARATOR() != factory.domainSeparator());
   }
 
   function _assertInstanceDomain(

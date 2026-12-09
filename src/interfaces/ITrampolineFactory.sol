@@ -55,15 +55,6 @@ interface ITrampolineFactory is IERC5267 {
   ) external returns (address _instance);
 
   /**
-   * @notice Returns the factory's deployment-time EIP-712 domain separator
-   * @dev Frozen for the factory's lifetime, including after a chain-ID change.
-   * The same frozen chain ID is used for instance deployment and address prediction.
-   * Proposal signatures use the instance DOMAIN_SEPARATOR(), not this factory domain.
-   * @return _domainSeparator The domain separator
-   */
-  function domainSeparator() external view returns (bytes32 _domainSeparator);
-
-  /**
    * @notice Returns the deterministic CREATE2 address of a sub-solver's Trampoline instance
    * @dev Uses the frozen factory deployment-time chain ID, so the address is stable across chain-ID changes
    * @param _subSolver The sub-solver to compute the address for

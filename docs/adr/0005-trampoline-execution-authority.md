@@ -51,7 +51,7 @@ Freeze the factory's chain ID at deployment and pass that value to each instance
 
 This deliberately accepts fork replay risk: an unexpired proposal with an unused nonce may execute on both branches if the submitter remains authorized on each. Nonce consumption is local to each branch. A chain-ID change therefore requires an operational decision about which deployment to continue using; it does not itself invalidate outstanding signatures.
 
-The factory retains its own domain getter for compatibility, but proposal signers and service verification must use the instance domain. Both contract interfaces inherit ERC-5267 so clients can discover the fields without hardcoding the domain; the instance also exposes its frozen hash through `DOMAIN_SEPARATOR()`.
+The factory exposes domain fields through ERC-5267 but does not expose a domain hash, since it does not verify proposals. Proposal signers and service verification must use the instance domain. Both contract interfaces inherit ERC-5267 so clients can discover the fields without hardcoding the domain; the instance also exposes its frozen hash through `DOMAIN_SEPARATOR()`.
 
 **Specification synchronization:** This audit remediation intentionally contradicts the shared specification's current factory-scoped `verifyingContract` in `#proposal-schema`. The normative specification and off-chain service must be updated in their own repositories before rollout; this contracts change does not update the pinned `docs/shared` submodule.
 
