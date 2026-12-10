@@ -7,7 +7,7 @@ Solidity contracts for the **Bring Your Own Solver (BYOS)** project — a bonded
 | Contract | Status | Description |
 |----------|--------|-------------|
 | [Escrow](src/contracts/Escrow.sol) | implemented | Per-chain, native-token collateral keyed by sub-solver address. Deposits, debits (Track A revert penalties / Track B EBBO passthrough), freeze/unfreeze, and all-or-nothing withdrawal with cooldown. First deposit for a sub-solver deploys its Trampoline. |
-| [Trampoline](src/contracts/Trampoline.sol) | implemented | Verifies the sub-solver's signed route, token pair, expiry, nonce and gas budget; delivers output directly to settlement and checks its balance delta. Emits the signed limit and measured execute-body gas. Residue remains claimable by the sub-solver. Immutable. |
+| [Trampoline](src/contracts/Trampoline.sol) | implemented | Verifies the sub-solver's signed route, token pair, expiry, nonce and gas budget; delivers output directly to settlement and checks its balance delta. Enforces the signed execute-body gas budget. Residue remains claimable by the sub-solver. Immutable. |
 | [TrampolineFactory](src/contracts/TrampolineFactory.sol) | implemented | CREATE2 deployer for Trampoline instances (salt = sub-solver address) and the EIP-712 domain anchor for proposal signatures. `ensureDeployed` is idempotent and permissionless. |
 
 ## Architecture

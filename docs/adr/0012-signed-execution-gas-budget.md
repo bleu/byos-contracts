@@ -15,9 +15,11 @@ and cannot serve as a contract-level commitment.
 
 Sign an execute-body budget and reject successful routes exceeding it. Measure the
 whole body through the output-floor check so signature verification, nonce storage
-and balance reads have one explicit scope. Emit the signed limit and exact measured
-value together for independent verification. The specification defines the wire
-schema, boundaries and rollout semantics.
+and balance reads have one explicit scope. Keep gas telemetry out of `Executed`
+to avoid extra event cost on every successful execution; the signed limit is already
+in calldata, and over-budget reverts report the measured usage. This revises the
+initial decision to emit both values. The specification defines the wire schema,
+boundaries and rollout semantics.
 
 ## Alternatives considered
 
@@ -28,8 +30,8 @@ schema, boundaries and rollout semantics.
 
 ## Consequences
 
-The proposal tuple, type hash and event signature change. Immutable deployments
-require a new Escrow/factory/Trampoline generation, regenerated artifacts and fresh
+The proposal tuple and type hash change; the `Executed` event signature is preserved.
+Immutable deployments require a new Escrow/factory/Trampoline generation, regenerated artifacts and fresh
 signatures. The factory address separates domains without a version bump.
 
 The check is a success condition, not a stop at the budget. A route can exceed the

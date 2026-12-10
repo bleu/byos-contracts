@@ -4,22 +4,25 @@ Gas comparison between a Uniswap V2 settlement executed directly by GPv2Settleme
 
 ## Measurement scope
 
-The benchmark reports complete settlement cost. `Executed.gasUsed` instead reports
+The benchmark reports complete settlement cost. The signed budget instead bounds
 pre-refund execute-body consumption from the first snapshot through the output-floor
 check. It excludes ABI decoding, the final comparison/event and external settlement
 work. `gasLimit` is the signed ceiling for that measurement, not the benchmark total.
-The extra signed word, hashing and event words change overhead; the historical
+Gas usage and the limit are not emitted in `Executed`.
+The extra signed word, hashing and budget check change overhead; the historical
 numbers below predate gas-budget enforcement and must not size a new deployment.
-A fresh `forge test --match-contract GasBenchmark -vv` run for this change measured:
+A fresh mainnet-fork run after removing the gas fields from `Executed` measured
+the following with Forge 1.4.4 (2026-12-10):
 
 | Route | Direct settlement | Through Trampoline | Overhead |
 |---|---:|---:|---:|
-| WETH → USDC sell | 199,920 | 289,483 | 89,563 |
-| USDC → native ETH sell | 191,117 | 281,249 | 90,132 |
-| USDC → WETH buy | 196,517 | 286,670 | 90,153 |
+| WETH → USDC sell | 217,020 | 288,929 | 71,909 |
+| USDC → native ETH sell | 208,217 | 280,695 | 72,478 |
+| USDC → WETH buy | 213,617 | 286,116 | 72,499 |
 
-These are benchmark scenarios, not universal budgets. Re-run
-`test/fork/GasBenchmark.t.sol` for the intended deployment and routes.
+These are benchmark scenarios, not universal budgets. Fork state and toolchain
+changes also affect results; differences from earlier runs do not isolate event
+savings. Re-run `test/fork/GasBenchmark.t.sol` for the intended deployment and routes.
 
 ## Overview
 

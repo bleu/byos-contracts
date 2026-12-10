@@ -81,9 +81,10 @@ Deploying a new factory does not disable old Trampolines or invalidate their out
 
 ## Proposal gas-budget generation
 
-The proposal tuple, EIP-712 type hash and `Executed` event include the new gas
-commitment. Existing immutable instances cannot adopt this change. A rollout needs
-a new Escrow, factory and Trampoline generation, updated domain factory addresses,
+The proposal tuple and EIP-712 type hash include the new gas commitment. The
+`Executed` event retains its four fields and does not report gas usage or the limit.
+Existing immutable instances cannot adopt this change. A rollout needs a new
+Escrow, factory and Trampoline generation, updated domain factory addresses,
 and newly signed proposals. Drain outstanding submissions before switching;
 retain old generation configuration to reconcile historical receipts. Migrate
 collateral using the existing withdrawal/transfer procedures. No deployment or

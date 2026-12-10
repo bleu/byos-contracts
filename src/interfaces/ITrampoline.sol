@@ -40,12 +40,8 @@ interface ITrampoline {
    * @param _delta The measured growth of the settlement's buy-token balance
    * @param _floor The signed minBuyAmount the delta was checked against
    * @param _ceiling The signed quoteBuyAmount used as the clearing-price commitment
-   * @param _gasLimit The signed maximum measured execute-body gas
-   * @param _gasUsed Gas consumed from the first body snapshot through the output-floor check, before refunds
    */
-  event Executed(
-    bytes32 indexed _orderUidHash, uint256 _delta, uint256 _floor, uint256 _ceiling, uint256 _gasLimit, uint256 _gasUsed
-  );
+  event Executed(bytes32 indexed _orderUidHash, uint256 _delta, uint256 _floor, uint256 _ceiling);
 
   /**
    * @notice The sub-solver has permanently cancelled an unused nonce on this instance
