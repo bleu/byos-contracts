@@ -10,7 +10,7 @@ Solidity contracts for the **Bring Your Own Solver (BYOS)** project — a bonded
 | [Trampoline](src/contracts/Trampoline.sol) | implemented | Per-sub-solver execution sandbox: verifies the signed proposal and route, runs interactions, and enforces `minBuyAmount` against the settlement's buy-token balance growth. Routes can deliver directly or include a self-only `sweepToken` call for the full ERC20 balance. Remaining residue is reclaimable by the sub-solver. Immutable. |
 | [TrampolineFactory](src/contracts/TrampolineFactory.sol) | implemented | CREATE2 deployer for Trampoline instances (salt = sub-solver address) and the EIP-712 domain anchor for proposal signatures. `ensureDeployed` is idempotent and permissionless. |
 
-See [signed-route token sweeps](docs/trampoline-token-sweep.md) for encoding, balance semantics, and deployment compatibility.
+See [ADR-0012](docs/adr/0012-trampoline-self-only-token-sweep.md) for the token-sweep decision, alternatives, and consequences.
 
 ## Architecture
 
