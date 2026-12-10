@@ -265,6 +265,50 @@ contract ForkSettlementTest is Test {
     assertEq(USDC.balanceOf(address(trampoline)), 0);
   }
 
+  function test_fork_settle_erc20_order_with_signed_self_sweep() public onlyFork {
+    uint256 sellAmount = 1 ether;
+    vm.deal(user, 2 ether);
+    vm.startPrank(user);
+    WETH.deposit{value: sellAmount}();
+    WETH.approve(SETTLEMENT.vaultRelayer(), sellAmount);
+    vm.stopPrank();
+
+    uint256 quotedOut = _quote(address(WETH), address(USDC), sellAmount);
+    uint256 clearingOut = quotedOut * 99 / 100;
+    address[] memory path = new address[](2);
+    path[0] = address(WETH);
+    path[1] = address(USDC);
+    ITrampoline.Interaction[] memory route = new ITrampoline.Interaction[](3);
+    route[0] = ITrampoline.Interaction({
+      target: address(WETH), value: 0, callData: abi.encodeCall(IERC20.approve, (address(UNIV2_ROUTER), sellAmount))
+    });
+    route[1] = ITrampoline.Interaction({
+      target: address(UNIV2_ROUTER),
+      value: 0,
+      callData: abi.encodeCall(
+        IUniswapV2Router.swapExactTokensForTokens,
+        (sellAmount, quotedOut, path, address(trampoline), block.timestamp + 1 hours)
+      )
+    });
+    route[2] = ITrampoline.Interaction({
+      target: address(trampoline), value: 0, callData: abi.encodeCall(ITrampoline.sweepToken, (address(USDC)))
+    });
+    SignedProposal memory prop = _signProposal(address(WETH), address(USDC), sellAmount, clearingOut, route);
+    uint256 settlementBalanceBefore = USDC.balanceOf(address(SETTLEMENT));
+
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.TokenSwept(address(USDC), quotedOut);
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.Executed(prop.data.orderUidHash, quotedOut, clearingOut, clearingOut);
+    _settleOrder(address(WETH), address(USDC), sellAmount, clearingOut, prop);
+
+    assertEq(USDC.balanceOf(user), clearingOut);
+    assertEq(USDC.balanceOf(address(SETTLEMENT)), settlementBalanceBefore + quotedOut - clearingOut);
+    assertEq(USDC.balanceOf(address(trampoline)), 0);
+    assertEq(WETH.balanceOf(address(trampoline)), 0);
+    assertTrue(trampoline.noncesUsed(prop.data.nonce));
+  }
+
   function test_fork_cancelled_nonce_reverts_settlement_and_rolls_back_transfer() public onlyFork {
     uint256 sellAmount = 1 ether;
     vm.deal(address(this), sellAmount);

@@ -23,9 +23,9 @@ bytes32 constant PROPOSAL_TYPEHASH = keccak256(
  * @notice Per-sub-solver execution sandbox. Receives the trade's sell tokens from
  * GPv2Settlement, runs the sub-solver's EIP-712-signed route, and enforces the
  * signed buy amount as a floor on the settlement's buy-token balance growth. Routes
- * are expected to deliver buy-token output directly to the settlement. Tokens
- * remaining on the instance after execution (unconsumed sell tokens, intermediate
- * dust) are reclaimable by the sub-solver via `claimToken`/`claimTokens`. One
+ * deliver buy-token output directly to the settlement or via a signed self-call to
+ * `sweepToken`. Tokens remaining on the instance after execution (unconsumed sell
+ * tokens, intermediate dust) are reclaimable by the sub-solver via `claimToken`/`claimTokens`. One
  * immutable instance per sub-solver at a deterministic CREATE2 address (ADR-0001).
  */
 interface ITrampoline {
@@ -56,6 +56,13 @@ interface ITrampoline {
    * @param _recipient The address that received the claimed balance
    */
   event ResidueClaimed(address indexed _token, uint256 _amount, address indexed _recipient);
+
+  /**
+   * @notice The instance's full ERC20 balance was sent to SETTLEMENT by a signed route
+   * @param _token The swept ERC20 token
+   * @param _amount The amount sent; taxed tokens may deliver less to SETTLEMENT
+   */
+  event TokenSwept(address indexed _token, uint256 _amount);
 
   /*///////////////////////////////////////////////////////////////
                               STRUCTS
@@ -111,6 +118,11 @@ interface ITrampoline {
    * @notice Throws if execute was called by someone else than the settlement contract
    */
   error Trampoline_OnlySettlement();
+
+  /**
+   * @notice Throws if sweepToken was called by anyone other than this instance
+   */
+  error Trampoline_OnlySelf();
 
   /**
    * @notice Throws if the settlement was not submitted by an authorized BYOS submitter
@@ -207,10 +219,10 @@ interface ITrampoline {
    * is the floor the sub-solver signed, measured as the growth of the settlement's
    * buy-token balance between entry and return. quoteBuyAmount is the clearing-price
    * commitment; the gap between quoteBuyAmount and the actual delivery is settled
-   * off-chain against the sub-solver's escrow. Routes are expected to deliver
-   * buy-token output directly to the settlement. Tokens remaining on the instance
-   * after execution (unconsumed sell tokens, intermediate dust) are reclaimable by
-   * the sub-solver via `claimToken`/`claimTokens`. Both trade tokens are signed
+   * off-chain against the sub-solver's escrow. Routes deliver buy-token output
+   * directly to the settlement or via a signed self-call to sweepToken. Tokens
+   * remaining on the instance after execution (unconsumed sell tokens, intermediate
+   * dust) are reclaimable by the sub-solver via `claimToken`/`claimTokens`. Both trade tokens are signed
    * proposal fields, binding the signature to a specific token pair. When
    * `_proposal.buyToken` is BUY_ETH_ADDRESS the snapshot and delta are in native ETH.
    * @param _proposal The signed proposal fields (includes sellToken and buyToken)
@@ -231,6 +243,22 @@ interface ITrampoline {
    */
   function cancelNonces(
     uint256[] calldata _nonces
+  ) external;
+
+  /**
+   * @notice Transfers the instance's full balance of `_token` to SETTLEMENT
+   * @dev ERC20 only; BUY_ETH_ADDRESS is not supported. Include an external self-call
+   * in the signed interactions, after the route produces output and before execute's
+   * balance-delta check. Direct calls, including from SETTLEMENT and SUB_SOLVER,
+   * revert. The full balance includes pre-existing residue and deposits made after
+   * signing; claiming or consuming that balance can change delivery after simulation.
+   * Skips empty balances without emitting TokenSwept. Transfer failures revert the
+   * route. The settlement's actual received balance, not TokenSwept's amount, is
+   * used for the floor check. Tokens not explicitly swept remain reclaimable.
+   * @param _token The ERC20 token to sweep
+   */
+  function sweepToken(
+    address _token
   ) external;
 
   /**

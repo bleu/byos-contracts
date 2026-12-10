@@ -14,6 +14,6 @@ Domain vocabulary and the normative specification are in `docs/shared/`. See `do
 
 - The contracts are **immutable** — no proxies, no upgrade keys. A v2 means a new deployment; the cooldown-based withdrawal makes migration straightforward.
 - The Escrow is an **ERC20 ledger with transfer controls**: it enforces bounds (who may debit, cooldown, pause, freeze, transfer restrictions) but never the correctness of a debit's reason. Reserve calculations, proposal eligibility, and transfer-chain debit caps live in the BYOS service.
-- The Trampoline's containment is **structural, not filtered**: it holds no funds at rest and each sub-solver reaches only its own instance, so a planted approval drains nothing.
+- The Trampoline's containment is **structural, not filtered**: each sub-solver reaches only its own instance, so a planted approval exposes only that sub-solver's residue. Routes may explicitly sweep an ERC20 balance to settlement; unswept tokens remain reclaimable.
 
 v1 targets **Ethereum mainnet + Gnosis**; the Escrow is chain-agnostic from day one.

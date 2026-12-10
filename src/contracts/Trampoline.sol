@@ -179,6 +179,20 @@ contract Trampoline is ITrampoline {
   }
 
   /// @inheritdoc ITrampoline
+  function sweepToken(
+    address _token
+  ) external {
+    if (msg.sender != address(this)) revert Trampoline_OnlySelf();
+
+    uint256 _amount = IERC20(_token).balanceOf(address(this));
+    if (_amount == 0) return;
+
+    IERC20(_token).safeTransfer(SETTLEMENT, _amount);
+
+    emit TokenSwept(_token, _amount);
+  }
+
+  /// @inheritdoc ITrampoline
   function claimToken(
     address _token,
     address _recipient
