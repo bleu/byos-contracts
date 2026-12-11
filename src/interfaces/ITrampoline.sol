@@ -42,8 +42,10 @@ interface ITrampoline is IERC5267 {
    * @param _delta The measured growth of the settlement's buy-token balance
    * @param _floor The signed minBuyAmount the delta was checked against
    * @param _ceiling The signed quoteBuyAmount used as the clearing-price commitment
+   * @param _gasUsed Execute-body gas measured before refunds, through the output-floor check;
+   * excludes the final gas-limit comparison, this event, and settlement work outside execute
    */
-  event Executed(bytes32 indexed _orderUidHash, uint256 _delta, uint256 _floor, uint256 _ceiling);
+  event Executed(bytes32 indexed _orderUidHash, uint256 _delta, uint256 _floor, uint256 _ceiling, uint256 _gasUsed);
 
   /**
    * @notice The sub-solver has permanently cancelled an unused nonce on this instance

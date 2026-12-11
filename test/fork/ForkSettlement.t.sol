@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {IERC20} from '@openzeppelin/contracts/token/ERC20/IERC20.sol';
 import {Test} from 'forge-std/Test.sol';
+import {Vm} from 'forge-std/Vm.sol';
 
 import {IGPv2Authentication} from 'interfaces/IGPv2Authentication.sol';
 import {GPv2TradeData, IGPv2Settlement} from 'interfaces/IGPv2Settlement.sol';
@@ -307,9 +308,26 @@ contract ForkSettlementTest is Test {
 
     vm.expectEmit(address(trampoline));
     emit ITrampoline.TokenSwept(address(USDC), quotedOut);
-    vm.expectEmit(address(trampoline));
-    emit ITrampoline.Executed(prop.data.orderUidHash, quotedOut, clearingOut, clearingOut);
+    vm.recordLogs();
     _settleOrder(address(WETH), address(USDC), sellAmount, clearingOut, prop);
+    Vm.Log[] memory logs = vm.getRecordedLogs();
+    bool executed;
+    for (uint256 i; i < logs.length; ++i) {
+      if (
+        logs[i].emitter != address(trampoline)
+          || logs[i].topics[0] != keccak256('Executed(bytes32,uint256,uint256,uint256,uint256)')
+      ) continue;
+      assertEq(logs[i].topics[1], prop.data.orderUidHash);
+      (uint256 delta, uint256 floor, uint256 ceiling, uint256 gasUsed) =
+        abi.decode(logs[i].data, (uint256, uint256, uint256, uint256));
+      assertEq(delta, quotedOut);
+      assertEq(floor, clearingOut);
+      assertEq(ceiling, clearingOut);
+      assertGt(gasUsed, 0);
+      assertLe(gasUsed, prop.data.gasLimit);
+      executed = true;
+    }
+    assertTrue(executed);
 
     assertEq(USDC.balanceOf(user), clearingOut);
     assertEq(USDC.balanceOf(address(SETTLEMENT)), settlementBalanceBefore + quotedOut - clearingOut);
