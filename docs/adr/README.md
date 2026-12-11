@@ -26,6 +26,8 @@ live with the BYOS service.
 | [0009](0009-single-order-solutions.md) | Single-order solutions: one order per proposal, per settlement | accepted |
 | [0010](0010-no-onchain-proposal-cancellation.md) | On-chain proposal cancellation through nonce invalidation | accepted |
 | [0011](0011-private-market-maker-use-case.md) | Private market-maker use case: external inventory, Trampoline as sandbox | accepted |
+| [0012](0012-capped-debits-and-shortfall-events.md) | Atomic capped collection and explicit debit shortfalls | accepted |
+| [0013](0013-signed-execution-gas-budget.md) | Signed execute-body gas budget | accepted |
 
 ## Known open questions
 

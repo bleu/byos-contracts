@@ -6,8 +6,8 @@ Solidity contracts for the **Bring Your Own Solver (BYOS)** project — a bonded
 
 | Contract | Status | Description |
 |----------|--------|-------------|
-| [Escrow](src/contracts/Escrow.sol) | implemented | Per-chain, native-token collateral keyed by sub-solver address. Deposits, debits (Track A revert penalties / Track B EBBO passthrough), freeze/unfreeze, and all-or-nothing withdrawal with cooldown. First deposit for a sub-solver deploys its Trampoline. |
-| [Trampoline](src/contracts/Trampoline.sol) | implemented | Per-sub-solver execution sandbox: verifies EOA/EIP-1271 proposal signatures against its own instance domain, consumes unordered nonces, runs the signed route, and enforces `minBuyAmount` as the settlement buy-token balance-delta floor. Exposes ERC-5267 `eip712Domain()` and `DOMAIN_SEPARATOR()`. Immutable, no admin key. |
+| [Escrow](src/contracts/Escrow.sol) | implemented | Per-chain, native-token collateral keyed by sub-solver address. Deposits, capped debits, delayed transfers, freeze/unfreeze, and all-or-nothing withdrawal with cooldown. |
+| [Trampoline](src/contracts/Trampoline.sol) | implemented | Per-sub-solver execution sandbox: verifies EOA/EIP-1271 proposal signatures against its own instance domain, consumes unordered nonces, runs the signed route within its signed execute-body gas budget, and enforces `minBuyAmount` as the settlement buy-token balance-delta floor. Exposes ERC-5267 `eip712Domain()` and `DOMAIN_SEPARATOR()`. Immutable, no admin key. |
 | [TrampolineFactory](src/contracts/TrampolineFactory.sol) | implemented | CREATE2 deployer for Trampoline instances (salt = sub-solver address) with instance-specific EIP-712 domains for proposal signatures. `ensureDeployed` is idempotent and permissionless. |
 
 ## Architecture
@@ -22,6 +22,14 @@ See [`docs/adr/`](docs/adr/) for architecture decision records:
 - [ADR-0003](docs/adr/0003-trampoline-deployment-settlement-integration.md) — Trampoline deployment & settlement integration
 - [ADR-0004](docs/adr/0004-penalty-schedule-and-attribution.md) — Penalty schedule & attribution
 - [ADR-0005](docs/adr/0005-trampoline-execution-authority.md) — Trampoline execution authority & proposal signature
+
+## Transfer Escrow collateral
+
+1. The sender calls `requestTransfer(recipient, amount)`. The sender's `effectiveBalance` drops to zero. The BYOS service must use this value to reject new proposals from the sender. The tokens stay in the sender's `balanceOf` and remain available for debit until execution.
+2. After `transferCooldownPeriod()` elapses, anyone can call `executeTransfer(sender, id)`. Read the ID with `transferRequest(sender)`. The request fixes the recipient and amount. The recipient does not need to send a transaction. If the sender's balance is too low, execution fails and the request stays open. Escrow blocks requests and execution during pause and if either account is frozen or has a pending withdrawal.
+3. The sender can call `cancelTransfer(id)` before execution. Requesting a withdrawal also cancels any outgoing transfer. ERC-20 `transfer`, `transferFrom`, and `approve` revert.
+
+**Recipient exposure:** BYOS can debit the collateral you receive for penalties the sender incurred before the transfer. BYOS service policy caps this exposure at the collateral it traces to you. The contract does not enforce that cap or assign liability. Escrow tokens are intended for collateral migration, including key rotation, and do not support standard ERC-20 trading.
 
 ## Development
 

@@ -19,8 +19,17 @@ contract SubmitterRoleTest is EscrowTestBase {
     submitters[0] = makeAddr('solverEoa');
     submitters[1] = makeAddr('aux0');
     submitters[2] = makeAddr('aux1');
-    Escrow multi =
-      new Escrow(ADMIN_TRANSFER_DELAY, admin, op, submitters, COOLDOWN, makeAddr('settlement'), 'BYOS Escrow', 'BYOS');
+    Escrow multi = new Escrow(
+      ADMIN_TRANSFER_DELAY,
+      admin,
+      op,
+      submitters,
+      COOLDOWN,
+      TRANSFER_COOLDOWN,
+      makeAddr('settlement'),
+      'BYOS Escrow',
+      'BYOS'
+    );
     for (uint256 i = 0; i < submitters.length; ++i) {
       assertTrue(multi.hasRole(SUBMITTER_ROLE, submitters[i]));
     }

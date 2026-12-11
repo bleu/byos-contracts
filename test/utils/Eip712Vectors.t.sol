@@ -133,7 +133,8 @@ contract Eip712Vectors is Test {
       minBuyAmount: _inputs.minBuyAmount,
       quoteBuyAmount: _inputs.quoteBuyAmount,
       validUntil: _inputs.validUntil,
-      nonce: _inputs.nonce
+      nonce: _inputs.nonce,
+      gasLimit: 1_000_000
     });
 
     bytes32 _digest = ProposalSigning.digest(_trampoline.DOMAIN_SEPARATOR(), _proposal, _inputs.interactions);
@@ -149,6 +150,7 @@ contract Eip712Vectors is Test {
     _json = string.concat(_json, ',"quoteBuyAmount":"', vm.toString(_inputs.quoteBuyAmount), '"');
     _json = string.concat(_json, ',"validUntil":', vm.toString(_inputs.validUntil));
     _json = string.concat(_json, ',"nonce":"', vm.toString(_inputs.nonce), '"');
+    _json = string.concat(_json, ',"gasLimit":"', vm.toString(_proposal.gasLimit), '"');
     _json = string.concat(_json, ',"interactions":', _interactionsJson(_inputs.interactions));
     _json = string.concat(_json, ',"orderUidHash":"', vm.toString(_proposal.orderUidHash), '"');
     _json = string.concat(_json, ',"interactionsHash":"', vm.toString(keccak256(abi.encode(_inputs.interactions))), '"');
@@ -172,7 +174,8 @@ contract Eip712Vectors is Test {
         _proposal.quoteBuyAmount,
         keccak256(abi.encode(_interactions)),
         _proposal.validUntil,
-        _proposal.nonce
+        _proposal.nonce,
+        _proposal.gasLimit
       )
     );
   }

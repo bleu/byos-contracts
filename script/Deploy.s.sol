@@ -18,14 +18,24 @@ contract Deploy is Script {
     // CoW's Solver7702Delegate, each approved auxiliary account (ADR-0005).
     address[] memory _submitters = vm.envAddress('BYOS_SUBMITTERS', ',');
     uint256 _cooldownPeriod = vm.envOr('COOLDOWN_PERIOD', uint256(1 days));
+    uint256 _transferCooldownPeriod = vm.envUint('TRANSFER_COOLDOWN_PERIOD');
     address _settlement = vm.envOr('SETTLEMENT', DEFAULT_SETTLEMENT);
     string memory _name = vm.envOr('ESCROW_TOKEN_NAME', string('BYOS Escrow'));
     string memory _symbol = vm.envOr('ESCROW_TOKEN_SYMBOL', string('BYOS'));
 
     vm.startBroadcast();
 
-    Escrow _escrow =
-      new Escrow(_adminTransferDelay, _admin, _operator, _submitters, _cooldownPeriod, _settlement, _name, _symbol);
+    Escrow _escrow = new Escrow(
+      _adminTransferDelay,
+      _admin,
+      _operator,
+      _submitters,
+      _cooldownPeriod,
+      _transferCooldownPeriod,
+      _settlement,
+      _name,
+      _symbol
+    );
     console.log('Escrow deployed at:', address(_escrow));
     console.log('TrampolineFactory deployed at:', address(_escrow.TRAMPOLINE_FACTORY()));
 

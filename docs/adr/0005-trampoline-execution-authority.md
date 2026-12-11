@@ -12,7 +12,7 @@ Spec: docs/shared/design-document.md#execution-authority
 
 ## Context
 
-Sub-solvers submit proposals `{order_uid, sell_amount, min_buy_amount, quote_buy_amount, interactions, valid_until, nonce, signature}` to the BYOS service. [ADR-0001](0001-trampoline-topology.md) flagged two decisions as coupled to the proposal schema:
+Sub-solvers submit proposals `{order_uid, sell_amount, min_buy_amount, quote_buy_amount, interactions, valid_until, nonce, gas_limit, signature}` to the BYOS service. [ADR-0001](0001-trampoline-topology.md) flagged two decisions as coupled to the proposal schema:
 
 - **Execution authority** — whether the Trampoline's `execute` requires a sub-solver EIP-712 signature (signature-gated) or BYOS can call it unilaterally.
 - **Proposal payload shape** — raw `interactions` (any-DEX generality; approve-filter is best-effort) vs structured route (BYOS authors every call, can forbid sub-solver approvals; less general).
@@ -53,7 +53,7 @@ This deliberately accepts fork replay risk: an unexpired proposal with an unused
 
 The factory exposes domain fields through ERC-5267 but does not expose a domain hash, since it does not verify proposals. Proposal signers and service verification must use the instance domain. Both contract interfaces inherit ERC-5267 so clients can discover the fields without hardcoding the domain; the instance also exposes its frozen hash through `DOMAIN_SEPARATOR()`.
 
-**Specification synchronization:** The shared specification is updated with this remediation in [byos-docs PR #38](https://github.com/bleu/byos-docs/pull/38), pinned in `docs/shared`. Proposal signers and service verification must roll out the matching instance-domain changes before operating the new deployment generation.
+**Specification synchronization:** The instance-domain remediation is specified in [byos-docs PR #38](https://github.com/bleu/byos-docs/pull/38). The `docs/shared` pin currently follows the gas-budget companion [byos-docs PR #37](https://github.com/bleu/byos-docs/pull/37), which still describes factory-scoped proposal domains. That is a known discrepancy with this implementation; refresh the pin after integrating the companion specifications. Proposal signers and service verification must roll out the matching instance-domain changes before operating the new deployment generation.
 
 ### Nonces: replay protection and cancellation scope
 
@@ -65,7 +65,7 @@ Keep unordered nonces as both replay protection and cancellation identifiers. Re
 
 Restricting to BYOS-known venues (structured routes) would defeat the permissionless any-DEX value proposition. [ADR-0001](0001-trampoline-topology.md) resolved that per-instance isolation is the robust containment layer, and the approve-filter is best-effort defense-in-depth. The sub-solver is fully responsible for the complete route, including required hooks and approvals. BYOS can only accept or reject at gatekeeping, never patch.
 
-The EIP-712 signed struct is `ProposalData` with nine fields: `orderUidHash`, `sellToken`, `buyToken`, `sellAmount`, `minBuyAmount`, `quoteBuyAmount`, `interactionsHash`, `validUntil`, `nonce`. The Solidity `Proposal` struct omits `interactionsHash` (recomputed on-chain from the interactions supplied at execution time). The `minBuyAmount`/`quoteBuyAmount` split allows sub-solvers to opt into loose slippage — see [ADR-0003](0003-trampoline-deployment-settlement-integration.md) for the floor/ceiling semantics. See the specification for the full domain separator and nonce semantics.
+The EIP-712 signed struct is `ProposalData`; the specification owns its field order and types. Every route commitment includes the token pair and `gasLimit`, appended after `nonce`. The Solidity `Proposal` omits the derived `interactionsHash`. The gas commitment prevents accepting a successful execution outside the sub-solver's declared budget; [ADR-0013](0013-signed-execution-gas-budget.md) records its measurement boundary. Previously proposals had no signed execution budget.
 
 ## Alternatives considered
 

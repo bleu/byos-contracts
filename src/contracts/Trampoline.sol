@@ -90,6 +90,7 @@ contract Trampoline is ITrampoline {
     Interaction[] calldata _interactions,
     bytes calldata _signature
   ) external {
+    uint256 _gasBefore = gasleft();
     if (msg.sender != SETTLEMENT) revert Trampoline_OnlySettlement();
     // Settlements are permissionless at the protocol level: once this proposal's
     // signature is public calldata, any allow-listed CoW solver could replay it
@@ -127,6 +128,9 @@ contract Trampoline is ITrampoline {
 
     uint256 _delta = _settlementBuyTokenBalance(_proposal.buyToken) - _buyBalanceBefore;
     if (_delta < _proposal.minBuyAmount) revert Trampoline_FloorNotMet(_delta, _proposal.minBuyAmount);
+
+    uint256 _gasUsed = _gasBefore - gasleft();
+    if (_gasUsed > _proposal.gasLimit) revert Trampoline_GasLimitExceeded(_gasUsed, _proposal.gasLimit);
 
     emit Executed(_proposal.orderUidHash, _delta, _proposal.minBuyAmount, _proposal.quoteBuyAmount);
   }
@@ -175,7 +179,8 @@ contract Trampoline is ITrampoline {
       mstore(add(_ptr, 0xe0), _interactionsHash)
       mstore(add(_ptr, 0x100), calldataload(add(_proposal, 0xc0))) // validUntil
       mstore(add(_ptr, 0x120), calldataload(add(_proposal, 0xe0))) // nonce
-      _structHash := keccak256(_ptr, 0x140)
+      mstore(add(_ptr, 0x140), calldataload(add(_proposal, 0x100))) // gasLimit
+      _structHash := keccak256(_ptr, 0x160)
     }
 
     bytes32 _digest;
