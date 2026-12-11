@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {IERC20} from '@openzeppelin/contracts/token/ERC20/IERC20.sol';
+import {SafeERC20} from '@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol';
 import {Test} from 'forge-std/Test.sol';
 import {Vm} from 'forge-std/Vm.sol';
 
@@ -11,6 +12,7 @@ import {Escrow} from 'contracts/Escrow.sol';
 import {Trampoline} from 'contracts/Trampoline.sol';
 import {TrampolineFactory} from 'contracts/TrampolineFactory.sol';
 
+import {CallbackERC20} from '../mocks/CallbackERC20.sol';
 import {FeeOnTransferERC20} from '../mocks/FeeOnTransferERC20.sol';
 import {MockERC1271Signer, RevertingERC1271Signer} from '../mocks/MockERC1271Signer.sol';
 import {MockRouter} from '../mocks/MockRouter.sol';
@@ -1247,6 +1249,192 @@ contract TrampolineTest is Test {
     vm.prank(settlement, submitter);
     vm.expectRevert(abi.encodeWithSelector(ITrampoline.Trampoline_FloorNotMet.selector, netReceived, routeOutput));
     trampoline.execute(proposal2, route, sig2);
+  }
+
+  // --- Optional signed-route ERC20 sweep ---
+
+  function _sweepRoute(
+    address token
+  ) internal view returns (ITrampoline.Interaction[] memory route) {
+    route = new ITrampoline.Interaction[](1);
+    route[0] = ITrampoline.Interaction({
+      target: address(trampoline), value: 0, callData: abi.encodeCall(ITrampoline.sweepToken, (token))
+    });
+  }
+
+  function test_sweep_token_swap_output_and_existing_residue_emit_events() public {
+    uint256 residue = 5 ether;
+    sellToken.mint(address(trampoline), SELL_AMOUNT);
+    buyToken.mint(address(trampoline), residue);
+    buyToken.mint(settlement, 7 ether);
+    ITrampoline.Interaction[] memory route = new ITrampoline.Interaction[](3);
+    ITrampoline.Interaction[] memory swapRoute = _swapRoute(BUY_AMOUNT);
+    route[0] = swapRoute[0];
+    route[1] = ITrampoline.Interaction({
+      target: address(router),
+      value: 0,
+      callData: abi.encodeCall(MockRouter.swap, (sellToken, buyToken, SELL_AMOUNT, BUY_AMOUNT, address(trampoline)))
+    });
+    route[2] = _sweepRoute(address(buyToken))[0];
+    ITrampoline.Proposal memory proposal = _proposal();
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.TokenSwept(address(buyToken), BUY_AMOUNT + residue);
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.Executed(proposal.orderUidHash, BUY_AMOUNT + residue, BUY_AMOUNT, BUY_AMOUNT);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+
+    assertEq(buyToken.balanceOf(address(trampoline)), 0);
+    assertEq(buyToken.balanceOf(settlement), 7 ether + BUY_AMOUNT + residue);
+    assertTrue(trampoline.noncesUsed(proposal.nonce));
+  }
+
+  function test_sweep_token_empty_balance_skips_transfer_and_event() public {
+    ITrampoline.Proposal memory proposal = _proposal();
+    proposal.minBuyAmount = 0;
+    ITrampoline.Interaction[] memory route = _sweepRoute(address(buyToken));
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    vm.expectCall(address(buyToken), abi.encodeCall(IERC20.transfer, (settlement, 0)), uint64(0));
+    vm.recordLogs();
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+    assertEq(vm.getRecordedLogs().length, 1); // Only Executed.
+  }
+
+  function testFuzz_sweep_token_rejects_external_callers(
+    address caller
+  ) public {
+    vm.assume(caller != address(trampoline));
+    vm.expectRevert(ITrampoline.Trampoline_OnlySelf.selector);
+    vm.prank(caller);
+    trampoline.sweepToken(address(buyToken));
+  }
+
+  function test_sweep_token_rejects_settlement_sub_solver_and_other_instance() public {
+    address[] memory callers = new address[](3);
+    callers[0] = settlement;
+    callers[1] = subSolver;
+    callers[2] = factory.ensureDeployed(makeAddr('subSolver2'));
+    for (uint256 i = 0; i < callers.length; ++i) {
+      vm.expectRevert(ITrampoline.Trampoline_OnlySelf.selector);
+      vm.prank(callers[i]);
+      trampoline.sweepToken(address(buyToken));
+    }
+  }
+
+  function test_sweep_token_transfer_callback_cannot_sweep_other_token() public {
+    CallbackERC20 callbackToken = new CallbackERC20();
+    callbackToken.mint(address(trampoline), BUY_AMOUNT);
+    sellToken.mint(address(trampoline), SELL_AMOUNT);
+    callbackToken.arm(address(trampoline), abi.encodeCall(ITrampoline.sweepToken, (address(sellToken))));
+    ITrampoline.Proposal memory proposal = _proposal();
+    proposal.buyToken = address(callbackToken);
+    ITrampoline.Interaction[] memory route = _sweepRoute(address(callbackToken));
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+
+    assertFalse(callbackToken.armed());
+    assertEq(callbackToken.balanceOf(settlement), BUY_AMOUNT);
+    assertEq(sellToken.balanceOf(address(trampoline)), SELL_AMOUNT);
+    assertEq(sellToken.balanceOf(settlement), 0);
+  }
+
+  function test_sweep_token_false_transfer_reverts_without_consuming_nonce() public {
+    buyToken.mint(address(trampoline), BUY_AMOUNT);
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _sweepRoute(address(buyToken));
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    vm.mockCall(address(buyToken), abi.encodeCall(IERC20.transfer, (settlement, BUY_AMOUNT)), abi.encode(false));
+    vm.expectRevert(abi.encodeWithSelector(SafeERC20.SafeERC20FailedOperation.selector, address(buyToken)));
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+
+    assertFalse(trampoline.noncesUsed(proposal.nonce));
+    assertEq(buyToken.balanceOf(address(trampoline)), BUY_AMOUNT);
+    assertEq(buyToken.balanceOf(settlement), 0);
+  }
+
+  function test_sweep_token_floor_failure_rolls_back_transfer_and_nonce() public {
+    buyToken.mint(address(trampoline), BUY_AMOUNT - 1);
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _sweepRoute(address(buyToken));
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    vm.expectRevert(abi.encodeWithSelector(ITrampoline.Trampoline_FloorNotMet.selector, BUY_AMOUNT - 1, BUY_AMOUNT));
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+
+    assertEq(buyToken.balanceOf(address(trampoline)), BUY_AMOUNT - 1);
+    assertEq(buyToken.balanceOf(settlement), 0);
+    assertFalse(trampoline.noncesUsed(proposal.nonce));
+  }
+
+  function test_sweep_token_does_not_treat_native_sentinel_as_erc20() public {
+    vm.deal(address(trampoline), BUY_AMOUNT);
+    ITrampoline.Proposal memory proposal = _proposal();
+    proposal.buyToken = BUY_ETH_ADDRESS;
+    ITrampoline.Interaction[] memory route = _sweepRoute(BUY_ETH_ADDRESS);
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    vm.expectRevert();
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+    assertEq(address(trampoline).balance, BUY_AMOUNT);
+    assertEq(settlement.balance, 0);
+    assertFalse(trampoline.noncesUsed(proposal.nonce));
+  }
+
+  function test_sweep_token_claim_after_signing_changes_delivery() public {
+    buyToken.mint(address(trampoline), BUY_AMOUNT);
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _sweepRoute(address(buyToken));
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    vm.prank(subSolver);
+    trampoline.claimToken(address(buyToken), subSolver);
+
+    vm.expectRevert(abi.encodeWithSelector(ITrampoline.Trampoline_FloorNotMet.selector, 0, BUY_AMOUNT));
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+    assertFalse(trampoline.noncesUsed(proposal.nonce));
+  }
+
+  function test_sweep_token_deposit_after_signing_is_included() public {
+    buyToken.mint(address(trampoline), BUY_AMOUNT);
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _sweepRoute(address(buyToken));
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    buyToken.mint(address(trampoline), 1 ether);
+
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.TokenSwept(address(buyToken), BUY_AMOUNT + 1 ether);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+    assertEq(buyToken.balanceOf(settlement), BUY_AMOUNT + 1 ether);
+  }
+
+  function test_sweep_token_uses_net_received_amount_for_floor() public {
+    FeeOnTransferERC20 feeToken = new FeeOnTransferERC20();
+    feeToken.mint(address(trampoline), BUY_AMOUNT);
+    ITrampoline.Proposal memory proposal = _proposal();
+    proposal.buyToken = address(feeToken);
+    ITrampoline.Interaction[] memory route = _sweepRoute(address(feeToken));
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    uint256 netAmount = BUY_AMOUNT - BUY_AMOUNT / 100;
+    vm.expectRevert(abi.encodeWithSelector(ITrampoline.Trampoline_FloorNotMet.selector, netAmount, BUY_AMOUNT));
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+    assertEq(feeToken.balanceOf(address(trampoline)), BUY_AMOUNT);
+
+    proposal.minBuyAmount = netAmount;
+    signature = _sign(subSolverKey, proposal, route);
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.TokenSwept(address(feeToken), BUY_AMOUNT);
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.Executed(proposal.orderUidHash, netAmount, netAmount, BUY_AMOUNT);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+    assertEq(feeToken.balanceOf(settlement), netAmount);
   }
 
   // --- Residue claim (ADR-0008) ---

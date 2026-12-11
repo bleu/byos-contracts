@@ -7,8 +7,10 @@ Solidity contracts for the **Bring Your Own Solver (BYOS)** project — a bonded
 | Contract | Status | Description |
 |----------|--------|-------------|
 | [Escrow](src/contracts/Escrow.sol) | implemented | Per-chain, native-token collateral keyed by sub-solver address. Deposits, capped debits, delayed transfers, freeze/unfreeze, and all-or-nothing withdrawal with cooldown. |
-| [Trampoline](src/contracts/Trampoline.sol) | implemented | Per-sub-solver execution sandbox: verifies EOA/EIP-1271 proposal signatures against its own instance domain, consumes unordered nonces, runs the signed route within its signed execute-body gas budget, and enforces `minBuyAmount` as the settlement buy-token balance-delta floor. Exposes ERC-5267 `eip712Domain()` and `DOMAIN_SEPARATOR()`. Immutable, no admin key. |
+| [Trampoline](src/contracts/Trampoline.sol) | implemented | Per-sub-solver execution sandbox: verifies EOA/EIP-1271 proposal signatures against its own instance domain, consumes unordered nonces, runs the signed route within its signed execute-body gas budget, and enforces `minBuyAmount` as the settlement buy-token balance-delta floor. Routes deliver directly or use a signed self-only `sweepToken` call for the full ERC20 balance; unswept residue remains reclaimable. Exposes ERC-5267 `eip712Domain()` and `DOMAIN_SEPARATOR()`. Immutable, no admin key. |
 | [TrampolineFactory](src/contracts/TrampolineFactory.sol) | implemented | CREATE2 deployer for Trampoline instances (salt = sub-solver address) with instance-specific EIP-712 domains for proposal signatures. `ensureDeployed` is idempotent and permissionless. |
+
+See [ADR-0014](docs/adr/0014-trampoline-self-only-token-sweep.md) for the token-sweep decision, alternatives, and consequences.
 
 ## Architecture
 
