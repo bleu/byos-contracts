@@ -46,6 +46,7 @@ contract TrampolineTest is Test {
       makeAddr('operator'),
       _soloSubmitters(submitter),
       1 days,
+      12 hours,
       settlement,
       'BYOS Escrow',
       'BYOS'
@@ -320,7 +321,7 @@ contract TrampolineTest is Test {
     submitters[2] = makeAddr('aux1');
 
     Escrow escrow7702 = new Escrow(
-      2 days, makeAddr('admin'), makeAddr('operator'), submitters, 1 days, settlement, 'BYOS Escrow', 'BYOS'
+      2 days, makeAddr('admin'), makeAddr('operator'), submitters, 1 days, 12 hours, settlement, 'BYOS Escrow', 'BYOS'
     );
     TrampolineFactory factory7702 = TrampolineFactory(address(escrow7702.TRAMPOLINE_FACTORY()));
     Trampoline instance = Trampoline(payable(factory7702.ensureDeployed(subSolver)));
@@ -975,6 +976,7 @@ contract TrampolineTest is Test {
       makeAddr('operator'),
       _soloSubmitters(submitter),
       1 days,
+      12 hours,
       settlement,
       'BYOS Escrow',
       'BYOS'

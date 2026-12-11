@@ -59,7 +59,7 @@ Keep unordered nonces as both replay protection and cancellation identifiers. Re
 
 Restricting to BYOS-known venues (structured routes) would defeat the permissionless any-DEX value proposition. [ADR-0001](0001-trampoline-topology.md) resolved that per-instance isolation is the robust containment layer, and the approve-filter is best-effort defense-in-depth. The sub-solver is fully responsible for the complete route, including required hooks and approvals. BYOS can only accept or reject at gatekeeping, never patch.
 
-The EIP-712 signed struct is `ProposalData`; the specification owns its field order and types. Every route commitment includes the token pair and `gasLimit`, appended after `nonce`. The Solidity `Proposal` omits the derived `interactionsHash`. The gas commitment prevents accepting a successful execution outside the sub-solver's declared budget; [ADR-0012](0012-signed-execution-gas-budget.md) records its measurement boundary. Previously proposals had no signed execution budget.
+The EIP-712 signed struct is `ProposalData`; the specification owns its field order and types. Every route commitment includes the token pair and `gasLimit`, appended after `nonce`. The Solidity `Proposal` omits the derived `interactionsHash`. The gas commitment prevents accepting a successful execution outside the sub-solver's declared budget; [ADR-0013](0013-signed-execution-gas-budget.md) records its measurement boundary. Previously proposals had no signed execution budget.
 
 ## Alternatives considered
 

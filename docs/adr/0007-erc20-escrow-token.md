@@ -2,74 +2,41 @@
 
 Status: accepted
 
-Spec: docs/shared/design-document.md#withdrawal-and-freeze
-      https://bleu.github.io/byos-docs/design-document#withdrawal-and-freeze
+Spec: [Withdrawal and freeze](https://bleu.github.io/byos-docs/design-document#withdrawal-and-freeze)
 
-> Extends [ADR-0002](0002-escrow-contract.md). All decisions in ADR-0002 remain in effect
-> unless explicitly overridden below.
+> Extends [ADR-0002](0002-escrow-contract.md). Its decisions remain in effect unless this ADR changes them.
 
 ## Context
 
-[ADR-0002](0002-escrow-contract.md) tracks sub-solver collateral in a plain `mapping(address => uint256)`. Rotating a sub-solver's signing key requires a full withdraw-redeposit cycle ([ADR-0005](0005-trampoline-execution-authority.md)), which is expensive and leaves the sub-solver uncollateralized during the cooldown window.
-
-Sub-solvers need collateral transfers without cooldown. But unrestricted transfers would undermine security — a malicious sub-solver could dodge debits by moving funds to a fresh address.
+Collateral transfers let sub-solvers rotate keys without withdrawing and depositing again. Immediate transfers could move collateral before the operator had time to debit it.
 
 ## Decision
 
-### ERC20 as the balance model
+### Collateral and transfers
 
-The Escrow inherits OpenZeppelin's ERC20. Tokens are minted 1:1 with deposited ETH and burned on withdrawal or debit. `balanceOf` replaces the `balances` mapping as the single source of truth. Invariant: `totalSupply() + accumulatedDebits == address(this).balance`.
+Escrow tokens are minted 1:1 with deposited ETH and burned on withdrawal or debit. For ETH held through normal operations, `totalSupply() + accumulatedDebits == address(this).balance`.
 
-### Transfers with Trampoline deployment
+A transfer request leaves the collateral available for debit at the sender's address. The separate transfer cooldown gives the operator time to collect. After that delay, anyone can execute the request. Execution moves the full requested amount to the named recipient and deploys their Trampoline if needed. See the [transfer instructions](../../README.md#transfer-escrow-collateral).
 
-Standard `transfer`, `transferFrom`, and `approve` are supported. Both transfer functions deploy a Trampoline for the recipient via `TRAMPOLINE_FACTORY.ensureDeployed(to)`, ensuring immediate settlement readiness (same as `deposit`).
+Standard ERC20 transfers and approvals revert. Escrow tokens are collateral receipts and do not support trading.
 
-### Transfer restrictions
+### Pause and freeze
 
-The transfer restriction table and the full pause/freeze semantics are defined in the specification. The key design choice: burns have no restrictions in `_update` — the calling function (`debit` or `executeWithdrawal`) enforces its own access control. This means `debit` works during pause and on frozen addresses (the operator must be able to slash during an incident), while `executeWithdrawal` independently checks: not frozen, not paused, cooldown elapsed.
+Pause, a freeze on either account, or a pending withdrawal on either account blocks transfer requests and execution. Pause and freeze also block withdrawal execution. Deposits and operator debits stay available during a pause or freeze.
 
-### Global pause
+### Recipient exposure
 
-`pause()` / `unpause()`, callable by `OPERATOR_ROLE`. Blocks transfers and `executeWithdrawal`. All other operations remain available.
-
-Incident response flow:
-
-1. Operator calls `pause()` — transfers and withdrawals stop globally.
-2. Operator traces tainted addresses via `Transfer` event history.
-3. Operator calls `freeze(addr)` on each identified address.
-4. Operator calls `unpause()` — legitimate sub-solvers resume.
-5. Operator debits frozen addresses at leisure.
-
-The pause window should be short (minutes). Deposits stay open so legitimate sub-solvers are minimally disrupted.
-
-### Expanded freeze semantics
-
-ADR-0002 defined freeze as a withdrawal blocker. With transfers, freeze now also blocks sending and receiving tokens (prevents escape and griefing via unsolicited inbound). Deposits (mints) to frozen addresses are still allowed — collateral can be topped up during an investigation but can only leave via operator debit or eventual unfreeze + withdrawal.
-
-### Off-chain transfer-chain debit enforcement
-
-When `debit(A, amount)` hits an insufficient balance, the BYOS service traces A's outbound `Transfer` events and debits recipients up to what they received from A. This cap is enforced off-chain — the operator's blanket debit authority (ADR-0002) is unchanged. Multi-hop tracing (A->B->C) relies on `Transfer` event indexing. The pause mechanism halts all movement while the operator traces the chain.
-
-### Key rotation via transfer
-
-A sub-solver calls `transfer(newAddress, fullBalance)`. BYOS detects the transfer, updates its mapping, and a new Trampoline is deployed for `newAddress`. This replaces the withdraw-redeposit cycle from ADR-0005, avoiding the cooldown gap.
+If a [debit reports a shortfall](0012-capped-debits-and-shortfall-events.md), BYOS traces completed transfers for collateral it can collect. For penalties the sender incurred before the transfer, BYOS can collect from each recipient only up to the collateral traced to that recipient. BYOS absorbs any remaining shortfall. The BYOS service enforces this cap. Escrow does not track transfer history or assign liability.
 
 ## Alternatives considered
 
-- **Dedicated `migrate(newAddress)` with cooldown.** No ERC20 surface needed. Rejected — no partial transfers, duplicates withdrawal logic.
-- **ERC-721 (one NFT per position).** Rejected — no partial transfers or balance splitting.
-- **Unrestricted ERC20 transfers.** Rejected — allows cooldown bypass and debit evasion.
-- **On-chain provenance tracking.** Rejected — gas-expensive, multi-hop is intractable on-chain, operator is already trusted.
-- **OpenZeppelin `ERC20Pausable`.** Rejected — pauses *all* operations including mints and burns, which must stay available during a pause.
-- **Disabling allowances.** Rejected — prevents third-party operational tooling, breaks ERC20 compatibility without meaningful security benefit.
+- Requiring the recipient to accept adds a transaction they must send. Recipients already trust BYOS to limit their exposure to the collateral traced to them.
+- A full-balance migration call would prevent partial transfers.
+- Queuing a request through `transfer` or `transferFrom` would report success before any collateral moved.
+- On-chain tracing would add state for transfers that can pass through several accounts. BYOS already decides which accounts to debit.
+- OpenZeppelin `ERC20Pausable` would also block mints and burns, which must remain available during a pause.
 
 ## Consequences
 
-- **Increased audit surface.** Transfer validation, pause, and expanded freeze semantics make the contract more complex. Immutability (no upgrade path) makes correctness critical.
-- **Transfers enable debit evasion.** Mitigated by pause + freeze + off-chain monitoring.
-- **BYOS must trace transfer chains.** New off-chain requirement: index `Transfer` events to follow funds when a debit hits insufficient balance.
-- **Implicit debit exposure from unsolicited transfers.** A malicious sub-solver can send tokens to an innocent address, making it a potential debit target. The off-chain debit cap and operator trust model mitigate this.
-- **Transfer-restricted ERC20.** Pause, freeze, and pending-withdrawal restrictions mean the token won't integrate with DeFi protocols. Intentional — it represents escrowed collateral, not a tradeable asset.
-- **Pause is powerful.** A compromised operator can halt all transfers. Mitigation: admin can revoke the operator role. Consistent with the existing trust model.
-- **ADR-0005's key rotation consequence is relaxed.** Collateral migrates via transfer; a new Trampoline is still required per address.
-- **Admin renouncement risk.** If the default admin renounces, `defaultAdmin()` returns `address(0)` permanently — admin functions are bricked and `withdrawDebits()` reverts. The contract guards with a `require(admin != address(0))` check.
+- The BYOS service must use `effectiveBalance` for proposal eligibility. A pending outgoing transfer sets it to zero without changing the amount available for debit.
+- The default admin can change the transfer cooldown. A shorter cooldown can make an existing request ready for execution immediately.

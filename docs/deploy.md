@@ -19,6 +19,7 @@ Copy `.env` and fill in the values below.
 | `PRIVATE_KEY` | Private key of the deployer wallet | `0xabc...` |
 | `ESCROW_ADMIN` | Address that holds the admin role on the Escrow contract | `0x1234...` |
 | `ESCROW_OPERATOR` | Address that the BYOS service uses to submit penalty debits on-chain | `0x5678...` |
+| `TRANSFER_COOLDOWN_PERIOD` | Wait in seconds between a collateral transfer request and execution. Must be from 1 through 2,592,000 seconds (30 days). | `86400` |
 | `BYOS_SUBMITTERS` | Comma-separated list of addresses allowed to submit proposals to the Escrow | `0xaaaa...,0xbbbb...` |
 | `SETTLEMENT` | GPv2Settlement address on the target chain. The default (`0x9008D19f58AAbD9eD0D60971565AA8510560ab41`) is correct for Ethereum mainnet and Gnosis Chain only. Set this for all other chains. | `0xf553d0...` |
 
@@ -33,6 +34,8 @@ Copy `.env` and fill in the values below.
 | `ESCROW_TOKEN_NAME` | `BYOS Escrow` | ERC20 name for the escrow receipt token. Recommended pattern: `BYOS <native-token-name>` — e.g. `BYOS BNB` |
 | `ESCROW_TOKEN_SYMBOL` | `BYOS` | ERC20 symbol for the escrow receipt token. Recommended pattern: `byos<symbol>` — e.g. `byosBNB` |
 | `BSCSCAN_API_KEY` | — | Block explorer API key. Required only for contract verification (see below). |
+
+Choose a transfer cooldown that gives the operator time to recognize and collect penalties. This setting is separate from the withdrawal cooldown and the admin key transfer delay. The default admin can change it with `setTransferCooldownPeriod`. Changes apply to pending requests, so a shorter delay can make them ready for execution immediately.
 
 ## Deploy
 
@@ -51,7 +54,7 @@ Escrow deployed at: 0x...
 TrampolineFactory deployed at: 0x...
 ```
 
-**Save both addresses.** You will need them to configure the BYOS service.
+**Save both addresses.** You will need them to configure the BYOS service. Confirm that `transferCooldownPeriod()` returns the configured value.
 
 ## Verify contracts
 

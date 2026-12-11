@@ -71,7 +71,15 @@ contract GasBenchmark is Test {
     address[] memory submitters = new address[](1);
     submitters[0] = solver;
     Escrow escrow = new Escrow(
-      2 days, makeAddr('admin'), makeAddr('operator'), submitters, 1 days, address(SETTLEMENT), 'BYOS Escrow', 'BYOS'
+      2 days,
+      makeAddr('admin'),
+      makeAddr('operator'),
+      submitters,
+      1 days,
+      12 hours,
+      address(SETTLEMENT),
+      'BYOS Escrow',
+      'BYOS'
     );
     factory = TrampolineFactory(address(escrow.TRAMPOLINE_FACTORY()));
     escrow.deposit{value: 1 ether}(subSolver);
