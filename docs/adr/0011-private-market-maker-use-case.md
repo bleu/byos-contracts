@@ -6,7 +6,7 @@ Spec: [design-document#topology](https://bleu.github.io/byos-docs/design-documen
 
 ## Context
 
-BYOS sub-solvers today are routing actors: they compute routes through external DEXes, sign a proposal, and the Trampoline executes those routes in a fund-less sandbox. The Trampoline receives sell tokens from `GPv2Settlement` at the start of each settlement and sweeps everything back at the end.
+BYOS sub-solvers today are routing actors: they compute routes through external DEXes, sign a proposal, and the Trampoline executes those routes in a per-sub-solver sandbox. The Trampoline receives sell tokens from `GPv2Settlement` at the start of each settlement, and the route delivers the buy-token output to the settlement.
 
 A private market maker (MM) operates differently. It holds its own inventory and prices trades from it. An MM joining BYOS as a sub-solver would want to hold buy-token inventory persistently, sign proposals whose route simply transfers buy tokens to the settlement, and keep its pricing logic entirely off-chain.
 
@@ -23,7 +23,7 @@ The recommended pattern:
 1. The MM deploys its own contract (or uses an EOA) to hold buy-token inventory.
 2. The MM grants an ERC-20 approval from that contract to its Trampoline instance.
 3. The signed route calls `buyToken.transferFrom(mmContract, settlement, buyAmount)` through the Trampoline, pulling inventory directly into `GPv2Settlement`.
-4. Sell tokens arrive in the Trampoline via the funding transfer and are swept back to the settlement by `execute`. The MM collects them through a route interaction that transfers sell tokens from the Trampoline to its own contract before the sweep, or retrieves them post-settlement via `claimToken`.
+4. Sell tokens arrive in the Trampoline via the funding transfer and stay there as residue ([ADR-0008](0008-residue-disposition.md)). The MM collects them with a route interaction that transfers them to its own contract, or after the settlement with `claimToken`.
 
 The MM's inventory is safe because the approval is from the MM's contract to the Trampoline only. The route is signed via `interactionsHash` ([ADR-0005](0005-trampoline-execution-authority.md)), so BYOS cannot substitute different interactions that would drain the approval. And the Trampoline is isolated per sub-solver ([ADR-0001](0001-trampoline-topology.md)), so no other actor can invoke the approval.
 
@@ -37,5 +37,5 @@ The MM's inventory is safe because the approval is from the MM's contract to the
 
 - No contract changes. No new fields in the proposal signature. Gas cost is unchanged for all sub-solvers.
 - Private MMs need their own funds contract (or EOA) with an approval to their Trampoline instance. This is additional setup compared to a routing sub-solver.
-- The `claimToken` / `claimTokens` functions on the Trampoline remain useful: an MM whose route does not explicitly forward sell tokens before the sweep can retrieve them post-settlement.
+- The `claimToken` / `claimTokens` functions on the Trampoline remain useful: an MM whose route does not forward sell tokens can claim them after the settlement.
 - The sub-solver integration guide documents the recommended MM pattern.

@@ -17,7 +17,7 @@ Three facts about `GPv2Settlement.settle` drive the decisions below. First, inte
 
 Instances are deployed at escrow-deposit time, paid by the sub-solver: `Escrow.deposit()` triggers the factory deploy. Settlements assume the instance exists — no on-chain `ensureDeployed` guard in the hot path.
 
-Rationale: the expected shape is few sub-solvers and many orders, so speculative deploys are rare and cheap, and the settlement path stays as simple and fast as possible. Since the API is collateral-gated and deploy happens at deposit, a valid proposal implies a deployed trampoline, making "assume existence" a guarantee rather than a hope.
+Rationale: the expected shape is few sub-solvers and many orders, so speculative deploys are rare and cheap, and the settlement path stays as simple and fast as possible. The BYOS service accepts a proposal only if the instance has code in finalized chain state, so "assume existence" is a guarantee rather than a hope.
 
 ### Settlement value flow
 
@@ -35,9 +35,9 @@ The buy-token output that funds the user must arrive fresh during `execute`, nev
 
 The proposal carries two signed buy-amount fields. `minBuyAmount` is the floor — the hard revert threshold the delta check enforces on-chain. `quoteBuyAmount` is the ceiling — the clearing-price commitment used by the BYOS service for off-chain accounting.
 
-**Sell orders:** `sellAmount` (and therefore `minSellAmount` / `maxSellAmount` in the service) equals the order's sell amount. When `minBuyAmount` equals `quoteBuyAmount`, the behaviour matches a fixed-amount proposal: the expected output must arrive or the settlement reverts, and the clearing price fully accounts for slippage. When `minBuyAmount` is lower than `quoteBuyAmount`, the sub-solver accepts loose slippage. The delta check enforces `minBuyAmount`; the clearing price is set from `quoteBuyAmount`. The difference `quoteBuyAmount − actualDelta` is charged against the sub-solver's escrow (because BYOS is charged the same way by CoW). If the route over-delivers (`actualDelta > quoteBuyAmount`), BYOS credits the sub-solver later.
+**Sell orders:** `sellAmount` (and therefore `minSellAmount` / `maxSellAmount` in the service) equals the order's sell amount. When `minBuyAmount` equals `quoteBuyAmount`, the behaviour matches a fixed-amount proposal: the expected output must arrive or the settlement reverts, and the clearing price fully accounts for slippage. When `minBuyAmount` is lower than `quoteBuyAmount`, the sub-solver accepts loose slippage. The delta check enforces `minBuyAmount`; the clearing price is set from `quoteBuyAmount`. The difference `quoteBuyAmount − actualDelta` is charged against the sub-solver's escrow (because BYOS is charged the same way by CoW). If the route over-delivers (`actualDelta > quoteBuyAmount`), BYOS records a credit that offsets later shortfalls; BYOS does not pay it out.
 
-**Buy orders:** the same struct fields exist, but loose slippage works differently. In a sell order the sub-solver promises to deliver tokens; in a buy order the promise is to consume fewer tokens. The extra tokens (those not priced into the clearing price) must be available on the Trampoline at the start of execution, but BYOS has no mechanism to source them for the sub-solver. A sub-solver who wants loose slippage on buy orders should pre-fund their Trampoline instance with buffer tokens — the equivalent skin-in-the-game posture.
+**Buy orders:** the same struct fields exist, but the BYOS service requires `minBuyAmount == quoteBuyAmount == order.buyAmount`. Loose slippage would mean consuming fewer sell tokens than priced, and BYOS has no mechanism to source the extra tokens. The contract does not enforce this rule; the service does. Previously this ADR suggested pre-funding the Trampoline for loose buy-order slippage.
 
 The floor is the bid. The sub-solver signs the minimum it is sure to deliver, below its simulated route output; margin sizing is its own tradeoff — too thin reverts and lands Track A debits, too thick loses auctions.
 

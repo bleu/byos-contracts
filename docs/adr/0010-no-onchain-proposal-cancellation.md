@@ -2,7 +2,8 @@
 
 Status: accepted
 
-Spec: docs/shared/design-document.md#on-chain-proposal-cancellation — https://bleu.github.io/byos-docs/design-document#on-chain-proposal-cancellation
+Spec: docs/shared/design-document.md#on-chain-proposal-cancellation
+      https://bleu.github.io/byos-docs/design-document#on-chain-proposal-cancellation
 
 ## Context
 

@@ -39,4 +39,3 @@ The external API and detailed transfer/event semantics are documented in [`ITram
 - Taxed tokens may deliver less than the sweep event's amount. The settlement's actual balance growth remains authoritative; this does not introduce general support for taxed or rebasing tokens.
 - The helper must be included before signing. The proposal schema and service's transfer-in / execute wrapper are unchanged.
 - Existing immutable instances cannot acquire the helper. A new deployment generation is required; clients must resolve instances through the matching factory and sign with its domain. Changed creation bytecode changes CREATE2 address derivation.
-- **Existing specification discrepancy:** the pinned shared specification describes mandatory trade-token sweeps, contradicting ADR-0008 and the implemented reclaimable-residue model. This decision adds an optional helper within that model; reconciling the broader policy with the shared specification remains separate work.
