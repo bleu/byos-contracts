@@ -25,6 +25,12 @@ balance to its immutable settlement, gated by `msg.sender == address(this)`.
 The sub-solver includes an external self-call in the signed interactions when it
 wants a sweep. Ordinary `call` in `execute` supplies the required caller identity.
 
+The helper is `external` so the sub-solver can encode its selector and token argument
+in a signed interaction targeting the instance. An `internal` function has no
+externally callable selector, so the interaction loop could not invoke it. Keeping
+the sweep in the interaction list also makes its execution cost opt-in: `execute`
+needs no extra sweep flag or conditional check on routes that do not sweep.
+
 The self-only boundary reuses the existing signed-route authority without adding a
 privileged key. Fixing the recipient to settlement keeps the helper focused on route
 delivery. Other instances and token callbacks cannot exercise that authority.
@@ -40,6 +46,10 @@ The external API and detailed transfer/event semantics are documented in
 
 ## Alternatives considered
 
+- **Internal helper controlled by a sweep parameter on `execute`.** Would require
+  changing the execution API and checking the parameter on every execution, adding
+  gas cost even for sub-solvers that do not sweep. The existing signed interaction
+  list already lets sub-solvers opt in without that extra check.
 - **Mandatory sweeping after every route.** Rejected because it removes the
   sub-solver's choice to retain working capital and changes the residue policy.
 - **An explicit ERC20 transfer amount.** Remains appropriate for preserving a reserve,

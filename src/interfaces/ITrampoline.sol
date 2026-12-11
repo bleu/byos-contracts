@@ -249,7 +249,11 @@ interface ITrampoline {
    * @notice Transfers the instance's full balance of `_token` to SETTLEMENT
    * @dev ERC20 only; BUY_ETH_ADDRESS is not supported. Include an external self-call
    * in the signed interactions, after the route produces output and before execute's
-   * balance-delta check. Direct calls, including from SETTLEMENT and SUB_SOLVER,
+   * balance-delta check. External visibility provides the selector for that interaction;
+   * an internal function could not be called through the interaction loop. This keeps
+   * sweeping opt-in without adding a sweep flag and conditional check to every execute
+   * call (ADR-0012). Only this instance may call the helper (`msg.sender == address(this)`).
+   * Direct calls, including from SETTLEMENT and SUB_SOLVER,
    * revert. The full balance includes pre-existing residue and deposits made after
    * signing; claiming or consuming that balance can change delivery after simulation.
    * Skips empty balances without emitting TokenSwept. Transfer failures revert the
