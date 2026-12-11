@@ -7,54 +7,36 @@ Spec: docs/shared/design-document.md#signed-execution-gas-budget
 
 ## Context
 
-Full-settlement simulation gas includes BYOS orchestration outside the signed route
-and cannot serve as an exact execute-body commitment. Sub-solvers need the same
-measurement that the contract checks when choosing their signed budget.
+Full-settlement simulation gas includes BYOS work outside the signed route. It
+cannot be the execute-body budget. Sub-solvers must know the value that the
+contract checks to set their budget. The driver sets a gas limit for each
+settlement transaction.
 
 ## Decision
 
-Keep the gas check after the output-floor check. Emit its existing measurement in
-`Executed` so sub-solvers can derive budgets from simulation logs rather than
-estimating execute-body consumption from whole-settlement gas or traces. This
-reopens the earlier decision to omit telemetry: the three refreshed benchmark
-scenarios each add only 271 gas (about 0.10%); see [gas analysis](../gas-analysis.md).
-The specification owns the event schema, measurement boundaries and 10% client buffer.
+Check the gas after the output-floor check. Emit the measured value as `gasUsed`
+in `Executed`. Sub-solvers read it from simulation logs to set their budget.
 
-Do not add a separate gas-capped executor or per-call remaining-budget accounting.
-Those approaches add call/copy/dispatch or bookkeeping costs on the successful
-path, including handling ERC-1271 verification and failure data. We avoid that
-recurring overhead and rely on the driver's existing full-settlement simulation,
-explicit transaction gas limit and re-simulation policies for transaction-level
-exposure. We have not benchmarked a capped executor, so no exact savings are claimed.
-
-The reviewed driver (`cowprotocol-services` checkout `81a02a0dd`) submits with the
-minimum of twice the settlement estimate, half the block gas limit and its
-configured per-transaction cap. It rejects estimates above the cap and re-simulates
-candidates on new blocks. Deployment operators must verify the actual driver's
-policy and configuration; this is not an on-chain guarantee of the signed budget.
+This replaces the earlier decision to not emit the value. The cost is 271 gas
+(approximately 0.10%) for each execution. See [gas analysis](../gas-analysis.md).
 
 ## Alternatives considered
 
-- Route-loop-only measurement omits signature and validation work.
-- Whole-settlement gas includes costs outside the Trampoline and can reflect refunds.
-- A separate capped executor can bound failed proposal execution more tightly, but
-  adds a call boundary and changes call-context and failure-handling requirements.
-- Checking remaining gas around each external call adds bookkeeping to every route
-  and must also cover ERC-1271 verification, call overhead and revert-data copying.
-- Omitting telemetry saves an event word but forces clients to estimate another scope.
+- Measure only the route loop. This does not include signature and validation gas.
+- Measure the full settlement. This includes gas outside the Trampoline and refunds.
+- Use a separate executor with a gas cap. This gives a tighter limit on failed
+  routes, but adds a call to every execution and changes the call context.
+- Check the remaining gas around each call. This adds work to every route,
+  including ERC-1271 verification.
+- Do not emit `gasUsed`. This saves one event word, but clients must estimate the
+  value.
 
 ## Consequences
 
-The new event topic/layout requires updated consumers and a legacy ABI for
-historical four-field receipts. Existing immutable contracts need a new deployment
-generation and regenerated artifacts. The signed proposal tuple/type hash are
-unchanged by telemetry; new instance addresses still require fresh signatures.
+The `Executed` event has a new layout. Update all consumers. Use the legacy ABI
+to decode historical four-field events. Existing immutable contracts need a new
+deployment generation.
 
-The check is a success condition, not a hard forwarding cap. A route can spend
-above the signed limit before reverting, and out-of-gas can prevent the custom
-error. Reverts roll back state but do not refund gas already spent. The driver's
-transaction limit bounds the whole transaction, not each signed proposal; this
-choice accepts spending above a proposal's budget on a failed attempt. Collateral
-and failure-cost policies must account for that exposure. It neither caps escrow
-debits nor proves that BYOS supplied enough transaction gas. Penalty policy stays
-unchanged. No separate insufficient-supplied-gas error is introduced.
+The gas check is a success condition, not a gas cap. A failed route can use more
+gas than its budget before it reverts. The transaction still spends that gas. Collateral
+and penalty policy must include this risk. The penalty policy does not change.
