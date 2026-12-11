@@ -7,6 +7,7 @@ import {ECDSA} from '@openzeppelin/contracts/utils/cryptography/ECDSA.sol';
 
 import {ITrampoline, PROPOSAL_TYPEHASH} from 'interfaces/ITrampoline.sol';
 
+import {Trampoline} from 'contracts/Trampoline.sol';
 import {TrampolineFactory} from 'contracts/TrampolineFactory.sol';
 
 import {ProposalSigning} from 'test/utils/ProposalSigning.sol';
@@ -41,10 +42,12 @@ contract Eip712Vectors is Test {
 
   TrampolineFactory internal _factory;
   address internal _subSolver;
+  Trampoline internal _trampoline;
 
   function setUp() public {
     _factory = new TrampolineFactory(_SETTLEMENT);
     _subSolver = vm.addr(_SUB_SOLVER_KEY);
+    _trampoline = Trampoline(payable(_factory.ensureDeployed(_subSolver)));
   }
 
   function test_generateVectors() public {
@@ -107,8 +110,8 @@ contract Eip712Vectors is Test {
 
     string memory _json = '{"domain":{"name":"BYOS","version":"0.1"';
     _json = string.concat(_json, ',"chainId":', vm.toString(block.chainid));
-    _json = string.concat(_json, ',"verifyingContract":"', vm.toString(address(_factory)), '"');
-    _json = string.concat(_json, ',"domainSeparator":"', vm.toString(_factory.domainSeparator()), '"}');
+    _json = string.concat(_json, ',"verifyingContract":"', vm.toString(address(_trampoline)), '"');
+    _json = string.concat(_json, ',"domainSeparator":"', vm.toString(_trampoline.DOMAIN_SEPARATOR()), '"}');
     _json = string.concat(_json, ',"proposalTypehash":"', vm.toString(PROPOSAL_TYPEHASH), '"');
     _json = string.concat(_json, ',"subSolver":{"address":"', vm.toString(_subSolver), '"');
     _json = string.concat(_json, ',"privateKey":"', vm.toString(bytes32(_SUB_SOLVER_KEY)), '"}');
@@ -134,7 +137,7 @@ contract Eip712Vectors is Test {
       gasLimit: 1_000_000
     });
 
-    bytes32 _digest = ProposalSigning.digest(_factory.domainSeparator(), _proposal, _inputs.interactions);
+    bytes32 _digest = ProposalSigning.digest(_trampoline.DOMAIN_SEPARATOR(), _proposal, _inputs.interactions);
     (uint8 _v, bytes32 _r, bytes32 _s) = vm.sign(_SUB_SOLVER_KEY, _digest);
     bytes memory _signature = abi.encodePacked(_r, _s, _v);
     assert(ECDSA.recover(_digest, _signature) == _subSolver);

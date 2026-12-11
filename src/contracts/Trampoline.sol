@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {IAccessControl} from '@openzeppelin/contracts/access/IAccessControl.sol';
+import {IERC5267} from '@openzeppelin/contracts/interfaces/IERC5267.sol';
 import {IERC20} from '@openzeppelin/contracts/token/ERC20/IERC20.sol';
 import {SafeERC20} from '@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol';
 import {SignatureChecker} from '@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol';
@@ -23,6 +24,9 @@ contract Trampoline is ITrampoline {
   /// @inheritdoc ITrampoline
   bytes32 public immutable DOMAIN_SEPARATOR;
 
+  /// @dev Factory deployment-time chain ID, also used by domain introspection.
+  uint256 private immutable _CHAIN_ID;
+
   /// @inheritdoc ITrampoline
   address public immutable ESCROW;
 
@@ -31,21 +35,30 @@ contract Trampoline is ITrampoline {
 
   /**
    * @notice Wires the instance to its sub-solver, the settlement contract, the
-   * factory's EIP-712 domain, and the Escrow acting as submitter registry
+   * instance's EIP-712 domain, and the Escrow acting as submitter registry
    * @param _subSolver Sub-solver address; proposal signatures must recover to it
    * @param _settlement GPv2Settlement address
-   * @param _domainSeparator The factory's EIP-712 domain separator
+   * @param _chainId Factory deployment-time chain ID, frozen for this generation
    * @param _escrow Escrow whose SUBMITTER_ROLE gates settlement submission
    */
   constructor(
     address _subSolver,
     address _settlement,
-    bytes32 _domainSeparator,
+    uint256 _chainId,
     address _escrow
   ) {
     SUB_SOLVER = _subSolver;
     SETTLEMENT = _settlement;
-    DOMAIN_SEPARATOR = _domainSeparator;
+    _CHAIN_ID = _chainId;
+    DOMAIN_SEPARATOR = keccak256(
+      abi.encode(
+        keccak256('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)'),
+        keccak256('BYOS'),
+        keccak256('0.1'),
+        _chainId,
+        address(this)
+      )
+    );
     ESCROW = _escrow;
   }
 
@@ -53,6 +66,23 @@ contract Trampoline is ITrampoline {
    * @notice Accepts native ETH mid-route (e.g. a WETH unwrap or an ETH-paying venue)
    */
   receive() external payable {}
+
+  /// @inheritdoc IERC5267
+  function eip712Domain()
+    external
+    view
+    returns (
+      bytes1 _fields,
+      string memory _name,
+      string memory _version,
+      uint256 _chainId,
+      address _verifyingContract,
+      bytes32 _salt,
+      uint256[] memory _extensions
+    )
+  {
+    return (hex'0f', 'BYOS', '0.1', _CHAIN_ID, address(this), bytes32(0), new uint256[](0));
+  }
 
   /// @inheritdoc ITrampoline
   function execute(
@@ -121,7 +151,7 @@ contract Trampoline is ITrampoline {
   }
 
   /// @dev Verifies the sub-solver's EIP-712 signature over the proposal and
-  /// interactions using inline assembly for hashing and raw ecrecover
+  /// interactions using inline assembly for hashing and EOA/EIP-1271 signature verification
   function _verifySignature(
     Proposal calldata _proposal,
     Interaction[] calldata _interactions,

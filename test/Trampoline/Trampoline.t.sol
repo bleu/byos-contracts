@@ -89,7 +89,7 @@ contract TrampolineTest is Test {
     ITrampoline.Proposal memory proposal,
     ITrampoline.Interaction[] memory interactions
   ) internal view returns (bytes memory) {
-    bytes32 digest = ProposalSigning.digest(factory.domainSeparator(), proposal, interactions);
+    bytes32 digest = ProposalSigning.digest(trampoline.DOMAIN_SEPARATOR(), proposal, interactions);
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, digest);
     return abi.encodePacked(r, s, v);
   }
@@ -229,11 +229,12 @@ contract TrampolineTest is Test {
     ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
     ITrampoline.Proposal memory proposal = _proposal();
     bytes memory signature = _sign(subSolverKey, proposal, route);
+    bytes32 originalDomain = trampoline.DOMAIN_SEPARATOR();
 
     vm.chainId(block.chainid + 1);
 
     assertEq(factory.ensureDeployed(subSolver), address(trampoline));
-    assertEq(factory.domainSeparator(), trampoline.DOMAIN_SEPARATOR());
+    assertEq(trampoline.DOMAIN_SEPARATOR(), originalDomain);
     vm.recordLogs();
     vm.prank(settlement, submitter);
     trampoline.execute(proposal, route, signature);
@@ -331,7 +332,7 @@ contract TrampolineTest is Test {
     for (uint256 i = 0; i < submitters.length; ++i) {
       ITrampoline.Proposal memory proposal = _proposal();
       proposal.nonce = i;
-      bytes32 digest = ProposalSigning.digest(factory7702.domainSeparator(), proposal, route);
+      bytes32 digest = ProposalSigning.digest(instance.DOMAIN_SEPARATOR(), proposal, route);
       (uint8 v, bytes32 r, bytes32 s) = vm.sign(subSolverKey, digest);
       bytes memory signature = abi.encodePacked(r, s, v);
 
@@ -806,7 +807,9 @@ contract TrampolineTest is Test {
 
     ITrampoline.Proposal memory proposal = _proposal();
     ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
-    bytes memory signature = _sign(subSolver2Key, proposal, route);
+    bytes32 digest = ProposalSigning.digest(trampoline2.DOMAIN_SEPARATOR(), proposal, route);
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(subSolver2Key, digest);
+    bytes memory signature = abi.encodePacked(r, s, v);
     sellToken.mint(address(trampoline2), SELL_AMOUNT);
 
     vm.prank(settlement, submitter);
@@ -861,7 +864,7 @@ contract TrampolineTest is Test {
     Trampoline contractTrampoline = Trampoline(payable(factory.ensureDeployed(address(signer))));
     ITrampoline.Proposal memory proposal = _proposal();
     ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
-    signer.approveDigest(ProposalSigning.digest(factory.domainSeparator(), proposal, route));
+    signer.approveDigest(ProposalSigning.digest(contractTrampoline.DOMAIN_SEPARATOR(), proposal, route));
     uint256[] memory nonces = new uint256[](1);
     nonces[0] = proposal.nonce;
 
@@ -967,9 +970,95 @@ contract TrampolineTest is Test {
 
   // --- EIP-712 domain separation ---
 
+  function test_signature_for_contract_instance_is_rejected_by_eoa_instance() public {
+    MockERC1271Signer signer = new MockERC1271Signer();
+    Trampoline contractTrampoline = Trampoline(payable(factory.ensureDeployed(address(signer))));
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
+    bytes32 digest = ProposalSigning.digest(contractTrampoline.DOMAIN_SEPARATOR(), proposal, route);
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(subSolverKey, digest);
+    bytes memory signature = abi.encodePacked(r, s, v);
+    signer.approveDigest(digest);
+
+    vm.prank(settlement, submitter);
+    vm.expectRevert(ITrampoline.Trampoline_InvalidSignature.selector);
+    trampoline.execute(proposal, route, signature);
+    assertFalse(trampoline.noncesUsed(proposal.nonce));
+
+    sellToken.mint(address(contractTrampoline), SELL_AMOUNT);
+    vm.expectEmit(address(contractTrampoline));
+    emit ITrampoline.Executed(proposal.orderUidHash, BUY_AMOUNT, BUY_AMOUNT, BUY_AMOUNT);
+    vm.prank(settlement, submitter);
+    contractTrampoline.execute(proposal, route, signature);
+    assertTrue(contractTrampoline.noncesUsed(proposal.nonce));
+  }
+
+  function test_eoa_signature_is_rejected_by_contract_instance_with_same_approved_digest() public {
+    MockERC1271Signer signer = new MockERC1271Signer();
+    Trampoline contractTrampoline = Trampoline(payable(factory.ensureDeployed(address(signer))));
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
+    bytes memory signature = _sign(subSolverKey, proposal, route);
+    signer.approveDigest(ProposalSigning.digest(trampoline.DOMAIN_SEPARATOR(), proposal, route));
+
+    vm.prank(settlement, submitter);
+    vm.expectRevert(ITrampoline.Trampoline_InvalidSignature.selector);
+    contractTrampoline.execute(proposal, route, signature);
+    assertFalse(contractTrampoline.noncesUsed(proposal.nonce));
+
+    sellToken.mint(address(trampoline), SELL_AMOUNT);
+    vm.expectEmit(address(trampoline));
+    emit ITrampoline.Executed(proposal.orderUidHash, BUY_AMOUNT, BUY_AMOUNT, BUY_AMOUNT);
+    vm.prank(settlement, submitter);
+    trampoline.execute(proposal, route, signature);
+  }
+
+  function test_signature_using_current_chain_id_instead_of_frozen_chain_id_is_rejected() public {
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
+    vm.chainId(block.chainid + 1);
+    bytes32 changedChainDomain = keccak256(
+      abi.encode(
+        keccak256('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)'),
+        keccak256('BYOS'),
+        keccak256('0.1'),
+        block.chainid,
+        address(trampoline)
+      )
+    );
+    bytes32 digest = ProposalSigning.digest(changedChainDomain, proposal, route);
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(subSolverKey, digest);
+
+    vm.prank(settlement, submitter);
+    vm.expectRevert(ITrampoline.Trampoline_InvalidSignature.selector);
+    trampoline.execute(proposal, route, abi.encodePacked(r, s, v));
+    assertFalse(trampoline.noncesUsed(proposal.nonce));
+  }
+
+  function test_factory_domain_signature_is_rejected() public {
+    ITrampoline.Proposal memory proposal = _proposal();
+    ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
+    bytes32 factoryDomain = keccak256(
+      abi.encode(
+        keccak256('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)'),
+        keccak256('BYOS'),
+        keccak256('0.1'),
+        block.chainid,
+        address(factory)
+      )
+    );
+    bytes32 digest = ProposalSigning.digest(factoryDomain, proposal, route);
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(subSolverKey, digest);
+
+    vm.prank(settlement, submitter);
+    vm.expectRevert(ITrampoline.Trampoline_InvalidSignature.selector);
+    trampoline.execute(proposal, route, abi.encodePacked(r, s, v));
+    assertFalse(trampoline.noncesUsed(proposal.nonce));
+  }
+
   function test_signature_from_other_factory_generation_fails() public {
     // An escrow redeployment (v2) brings a new factory and a new EIP-712 domain:
-    // signatures against the v1 factory must not verify on a v2 instance (ADR-0005).
+    // signatures against the v1 instance must not verify on a v2 instance (ADR-0005).
     Escrow escrow2 = new Escrow(
       2 days,
       makeAddr('admin'),
@@ -988,7 +1077,7 @@ contract TrampolineTest is Test {
     sellToken.mint(address(instance2), SELL_AMOUNT);
     ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
     ITrampoline.Proposal memory proposal = _proposal();
-    // Signed against the v1 factory's domain separator (the _sign helper).
+    // Signed against the v1 instance's domain separator (the _sign helper).
     bytes memory signature = _sign(subSolverKey, proposal, route);
 
     vm.prank(settlement, submitter);
@@ -1318,7 +1407,7 @@ contract TrampolineTest is Test {
     ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
     ITrampoline.Proposal memory proposal = _proposal();
 
-    bytes32 digest = ProposalSigning.digest(factory.domainSeparator(), proposal, route);
+    bytes32 digest = ProposalSigning.digest(trampoline.DOMAIN_SEPARATOR(), proposal, route);
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(subSolverKey, digest);
 
     // Original signature
@@ -1388,7 +1477,7 @@ contract TrampolineTest is Test {
     ITrampoline.Interaction[] memory route = _swapRoute(BUY_AMOUNT);
     ITrampoline.Proposal memory proposal = _proposal();
 
-    bytes32 digest = ProposalSigning.digest(factory.domainSeparator(), proposal, route);
+    bytes32 digest = ProposalSigning.digest(contractTrampoline.DOMAIN_SEPARATOR(), proposal, route);
     signer.approveDigest(digest);
 
     vm.prank(settlement, submitter);

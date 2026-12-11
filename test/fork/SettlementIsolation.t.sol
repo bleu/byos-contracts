@@ -130,7 +130,7 @@ contract SettlementIsolationTest is Test {
     ITrampoline.Proposal memory proposal,
     ITrampoline.Interaction[] memory route
   ) internal view returns (bytes memory) {
-    bytes32 digest = ProposalSigning.digest(factory.domainSeparator(), proposal, route);
+    bytes32 digest = ProposalSigning.digest(trampoline.DOMAIN_SEPARATOR(), proposal, route);
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(subSolverKey, digest);
     return abi.encodePacked(r, s, v);
   }
@@ -153,7 +153,7 @@ contract SettlementIsolationTest is Test {
 
   /// @dev Signs `route` under an empty proposal. Kept separate from execution so a test
   /// can arm `vm.expectRevert` immediately before `execute` — the signing does its own
-  /// external call (`factory.domainSeparator`) that must not absorb the expectation.
+  /// external call (`trampoline.DOMAIN_SEPARATOR`) that must not absorb the expectation.
   function _signRoute(
     ITrampoline.Interaction[] memory route
   ) internal view returns (ITrampoline.Proposal memory proposal, bytes memory signature) {
