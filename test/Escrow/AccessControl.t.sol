@@ -21,6 +21,7 @@ contract AccessControlTest is EscrowTestBase {
     assertEq(escrow.defaultAdmin(), admin);
     assertEq(escrow.defaultAdminDelay(), ADMIN_TRANSFER_DELAY);
     assertEq(escrow.cooldownPeriod(), COOLDOWN);
+    assertEq(escrow.transferCooldownPeriod(), TRANSFER_COOLDOWN);
     assertEq(address(escrow.TRAMPOLINE_FACTORY()), address(factory));
   }
 
@@ -34,6 +35,7 @@ contract AccessControlTest is EscrowTestBase {
       op,
       _soloSubmitters(submitter),
       COOLDOWN,
+      TRANSFER_COOLDOWN,
       makeAddr('settlement'),
       'BYOS Escrow',
       'BYOS'
@@ -42,7 +44,17 @@ contract AccessControlTest is EscrowTestBase {
 
   function test_constructor_reverts_zero_settlement() public {
     vm.expectRevert(IEscrow.Escrow_ZeroAddress.selector);
-    new Escrow(ADMIN_TRANSFER_DELAY, admin, op, _soloSubmitters(submitter), COOLDOWN, address(0), 'BYOS Escrow', 'BYOS');
+    new Escrow(
+      ADMIN_TRANSFER_DELAY,
+      admin,
+      op,
+      _soloSubmitters(submitter),
+      COOLDOWN,
+      TRANSFER_COOLDOWN,
+      address(0),
+      'BYOS Escrow',
+      'BYOS'
+    );
   }
 
   function test_constructor_accepts_max_cooldown_period() public {
@@ -52,6 +64,7 @@ contract AccessControlTest is EscrowTestBase {
       op,
       _soloSubmitters(submitter),
       30 days,
+      TRANSFER_COOLDOWN,
       makeAddr('settlement'),
       'BYOS Escrow',
       'BYOS'
@@ -67,6 +80,7 @@ contract AccessControlTest is EscrowTestBase {
       op,
       _soloSubmitters(submitter),
       30 days + 1,
+      TRANSFER_COOLDOWN,
       makeAddr('settlement'),
       'BYOS Escrow',
       'BYOS'
@@ -79,6 +93,36 @@ contract AccessControlTest is EscrowTestBase {
     vm.prank(admin);
     escrow.setCooldownPeriod(7 days);
     assertEq(escrow.cooldownPeriod(), 7 days);
+  }
+
+  function test_set_transfer_cooldown_is_independent_of_withdrawal_cooldown() public {
+    vm.expectEmit(false, false, false, true, address(escrow));
+    emit IEscrow.TransferCooldownPeriodUpdated(TRANSFER_COOLDOWN, 30 days);
+    vm.prank(admin);
+    escrow.setTransferCooldownPeriod(30 days);
+    assertEq(escrow.transferCooldownPeriod(), 30 days);
+    assertEq(escrow.cooldownPeriod(), COOLDOWN);
+  }
+
+  function test_transfer_cooldown_requires_nonzero_bounded_value() public {
+    uint256[2] memory invalidPeriods = [uint256(0), 30 days + 1];
+    address settlement = makeAddr('settlement');
+    address[] memory submitters = _soloSubmitters(submitter);
+    for (uint256 i = 0; i < invalidPeriods.length; ++i) {
+      uint256 period = invalidPeriods[i];
+      vm.expectRevert(IEscrow.Escrow_InvalidTransferCooldownPeriod.selector);
+      new Escrow(ADMIN_TRANSFER_DELAY, admin, op, submitters, COOLDOWN, period, settlement, 'BYOS Escrow', 'BYOS');
+
+      vm.prank(admin);
+      vm.expectRevert(IEscrow.Escrow_InvalidTransferCooldownPeriod.selector);
+      escrow.setTransferCooldownPeriod(period);
+    }
+  }
+
+  function test_operator_cannot_change_transfer_cooldown() public {
+    vm.prank(op);
+    vm.expectRevert(abi.encodeWithSelector(IAccessControl.AccessControlUnauthorizedAccount.selector, op, ADMIN_ROLE));
+    escrow.setTransferCooldownPeriod(1 hours);
   }
 
   function test_grant_operator_role() public {

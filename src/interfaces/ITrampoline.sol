@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 pragma solidity ^0.8.28;
 
+import {IERC5267} from '@openzeppelin/contracts/interfaces/IERC5267.sol';
+
 /**
  * @dev Marker address GPv2 uses for orders buying native ETH (GPv2Order.BUY_ETH_ADDRESS).
  * The balance-delta check and claim functions handle native ETH instead of ERC-20.
@@ -9,12 +11,12 @@ address constant BUY_ETH_ADDRESS = 0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE;
 
 /**
  * @dev EIP-712 type hash of the signed proposal struct. The type name "ProposalData"
- * and its nine fields are fixed by ADR-0005 and baked into every sub-solver signature —
+ * and its ten fields are fixed by ADR-0005 and baked into every sub-solver signature —
  * renaming the Solidity struct (`Proposal`, which omits the derived interactionsHash
  * field) is safe, but changing this string invalidates all outstanding signatures.
  */
 bytes32 constant PROPOSAL_TYPEHASH = keccak256(
-  'ProposalData(bytes32 orderUidHash,address sellToken,address buyToken,uint256 sellAmount,uint256 minBuyAmount,uint256 quoteBuyAmount,bytes32 interactionsHash,uint256 validUntil,uint256 nonce)'
+  'ProposalData(bytes32 orderUidHash,address sellToken,address buyToken,uint256 sellAmount,uint256 minBuyAmount,uint256 quoteBuyAmount,bytes32 interactionsHash,uint256 validUntil,uint256 nonce,uint256 gasLimit)'
 );
 
 /**
@@ -28,7 +30,7 @@ bytes32 constant PROPOSAL_TYPEHASH = keccak256(
  * tokens, intermediate dust) are reclaimable by the sub-solver via `claimToken`/`claimTokens`. One
  * immutable instance per sub-solver at a deterministic CREATE2 address (ADR-0001).
  */
-interface ITrampoline {
+interface ITrampoline is IERC5267 {
   /*///////////////////////////////////////////////////////////////
                               EVENTS
   //////////////////////////////////////////////////////////////*/
@@ -98,6 +100,7 @@ interface ITrampoline {
    * @param validUntil Timestamp after which the proposal is no longer executable
    * @param nonce Unordered sub-solver-chosen value; execution or cancellation invalidates
    * every proposal sharing this nonce on the instance. Use fresh nonces for replacements.
+   * @param gasLimit Maximum measured execute-body gas; zero cannot execute successfully
    */
   struct Proposal {
     bytes32 orderUidHash;
@@ -108,6 +111,7 @@ interface ITrampoline {
     uint256 quoteBuyAmount;
     uint256 validUntil;
     uint256 nonce;
+    uint256 gasLimit;
   }
 
   /*///////////////////////////////////////////////////////////////
@@ -159,6 +163,13 @@ interface ITrampoline {
   error Trampoline_OnlySubSolver();
 
   /**
+   * @notice Throws when the measured execute-body gas exceeds the signed limit
+   * @param _gasUsed Measured consumption before refunds
+   * @param _gasLimit The signed ceiling
+   */
+  error Trampoline_GasLimitExceeded(uint256 _gasUsed, uint256 _gasLimit);
+
+  /**
    * @notice Throws if the native ETH claim transfer fails
    */
   error Trampoline_EthClaimFailed();
@@ -182,7 +193,7 @@ interface ITrampoline {
   function SETTLEMENT() external view returns (address _settlement);
 
   /**
-   * @notice Returns the EIP-712 domain separator of the deploying factory (ADR-0005)
+   * @notice Returns this instance's frozen EIP-712 domain separator (ADR-0005)
    * @return _domainSeparator The domain separator proposal signatures are verified against
    */
   // solhint-disable-next-line func-name-mixedcase
@@ -225,6 +236,10 @@ interface ITrampoline {
    * dust) are reclaimable by the sub-solver via `claimToken`/`claimTokens`. Both trade tokens are signed
    * proposal fields, binding the signature to a specific token pair. When
    * `_proposal.buyToken` is BUY_ETH_ADDRESS the snapshot and delta are in native ETH.
+   * Gas is measured from the first statement in the body through the output-floor
+   * check, including signature verification and nonce consumption. ABI decoding,
+   * the gas-limit comparison, event emission and work outside execute are excluded.
+   * This is a success condition, not a hard cap: out-of-gas can precede this check.
    * @param _proposal The signed proposal fields (includes sellToken and buyToken)
    * @param _interactions The route, hashed into the verified signature
    * @param _signature Sub-solver's EIP-712 signature over the proposal
@@ -252,7 +267,7 @@ interface ITrampoline {
    * balance-delta check. External visibility provides the selector for that interaction;
    * an internal function could not be called through the interaction loop. This keeps
    * sweeping opt-in without adding a sweep flag and conditional check to every execute
-   * call (ADR-0012). Only this instance may call the helper (`msg.sender == address(this)`).
+   * call (ADR-0014). Only this instance may call the helper (`msg.sender == address(this)`).
    * Direct calls, including from SETTLEMENT and SUB_SOLVER,
    * revert. The full balance includes pre-existing residue and deposits made after
    * signing; claiming or consuming that balance can change delivery after simulation.

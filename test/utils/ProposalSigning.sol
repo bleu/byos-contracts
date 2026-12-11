@@ -24,7 +24,8 @@ library ProposalSigning {
         proposal.quoteBuyAmount,
         keccak256(abi.encode(interactions)),
         proposal.validUntil,
-        proposal.nonce
+        proposal.nonce,
+        proposal.gasLimit
       )
     );
     return MessageHashUtils.toTypedDataHash(domainSeparator, structHash);

@@ -71,7 +71,15 @@ contract GasBenchmark is Test {
     address[] memory submitters = new address[](1);
     submitters[0] = solver;
     Escrow escrow = new Escrow(
-      2 days, makeAddr('admin'), makeAddr('operator'), submitters, 1 days, address(SETTLEMENT), 'BYOS Escrow', 'BYOS'
+      2 days,
+      makeAddr('admin'),
+      makeAddr('operator'),
+      submitters,
+      1 days,
+      12 hours,
+      address(SETTLEMENT),
+      'BYOS Escrow',
+      'BYOS'
     );
     factory = TrampolineFactory(address(escrow.TRAMPOLINE_FACTORY()));
     escrow.deposit{value: 1 ether}(subSolver);
@@ -206,9 +214,10 @@ contract GasBenchmark is Test {
       minBuyAmount: _buyAmount,
       quoteBuyAmount: _buyAmount,
       validUntil: block.timestamp + 1 hours,
-      nonce: 0
+      nonce: 0,
+      gasLimit: 1_000_000
     });
-    bytes32 digest = ProposalSigning.digest(factory.domainSeparator(), proposal_, _route);
+    bytes32 digest = ProposalSigning.digest(trampoline.DOMAIN_SEPARATOR(), proposal_, _route);
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(subSolverKey, digest);
     sig_ = abi.encodePacked(r, s, v);
   }

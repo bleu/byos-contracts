@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {Test} from 'forge-std/Test.sol';
 
+import {ITrampoline} from 'interfaces/ITrampoline.sol';
 import {ITrampolineFactory} from 'interfaces/ITrampolineFactory.sol';
 
 import {Trampoline} from 'contracts/Trampoline.sol';
@@ -39,11 +40,10 @@ contract TrampolineFactoryTest is Test {
 
   function test_existing_instance_is_stable_after_chain_id_change() public {
     address instance = factory.ensureDeployed(subSolver);
-    bytes32 domain = factory.domainSeparator();
+    bytes32 domain = Trampoline(payable(instance)).DOMAIN_SEPARATOR();
 
     vm.chainId(block.chainid + 1);
 
-    assertEq(factory.domainSeparator(), domain);
     assertEq(factory.addressOf(subSolver), instance);
     assertEq(factory.ensureDeployed(subSolver), instance);
     assertEq(Trampoline(payable(instance)).DOMAIN_SEPARATOR(), domain);
@@ -51,7 +51,7 @@ contract TrampolineFactoryTest is Test {
 
   function test_first_deployment_after_chain_id_change_uses_original_address_and_domain() public {
     address predicted = factory.addressOf(subSolver);
-    bytes32 domain = factory.domainSeparator();
+    uint256 deploymentChainId = block.chainid;
 
     vm.chainId(block.chainid + 1);
 
@@ -61,13 +61,11 @@ contract TrampolineFactoryTest is Test {
 
     assertEq(instance, predicted);
     assertGt(instance.code.length, 0);
-    assertEq(Trampoline(payable(instance)).DOMAIN_SEPARATOR(), domain);
-    assertEq(factory.domainSeparator(), domain);
+    _assertInstanceDomain(ITrampoline(instance), deploymentChainId);
   }
 
   function test_domain_introspection_reports_deployment_chain_after_chain_id_change() public {
     uint256 deploymentChainId = block.chainid;
-    bytes32 domain = factory.domainSeparator();
 
     vm.chainId(deploymentChainId + 1);
 
@@ -86,25 +84,15 @@ contract TrampolineFactoryTest is Test {
     assertEq(verifyingContract, address(factory));
     assertEq(salt, bytes32(0));
     assertEq(extensions.length, 0);
-    assertEq(
-      keccak256(
-        abi.encode(
-          keccak256('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)'),
-          keccak256(bytes(name)),
-          keccak256(bytes(version)),
-          chainId,
-          verifyingContract
-        )
-      ),
-      domain
-    );
+    assertEq(name, 'BYOS');
+    assertEq(version, '0.1');
   }
 
   function test_deployed_instance_wires_immutables() public {
     Trampoline instance = Trampoline(payable(factory.ensureDeployed(subSolver)));
     assertEq(instance.SUB_SOLVER(), subSolver);
     assertEq(instance.SETTLEMENT(), settlement);
-    assertEq(instance.DOMAIN_SEPARATOR(), factory.domainSeparator());
+    _assertInstanceDomain(instance, block.chainid);
     assertEq(instance.ESCROW(), factory.ESCROW());
   }
 
@@ -117,5 +105,57 @@ contract TrampolineFactoryTest is Test {
   function test_distinct_sub_solvers_get_distinct_instances() public {
     address other = makeAddr('otherSubSolver');
     assertTrue(factory.addressOf(subSolver) != factory.addressOf(other));
+  }
+
+  function test_instance_introspection_preserves_deployment_chain_after_chain_id_change() public {
+    ITrampoline instance = ITrampoline(factory.ensureDeployed(subSolver));
+    uint256 deploymentChainId = block.chainid;
+    bytes32 domain = instance.DOMAIN_SEPARATOR();
+
+    vm.chainId(deploymentChainId + 1);
+
+    _assertInstanceDomain(instance, deploymentChainId);
+    assertEq(instance.DOMAIN_SEPARATOR(), domain);
+  }
+
+  function test_instances_have_distinct_domains() public {
+    ITrampoline first = ITrampoline(factory.ensureDeployed(subSolver));
+    ITrampoline second = ITrampoline(factory.ensureDeployed(makeAddr('subSolver2')));
+    assertTrue(first.DOMAIN_SEPARATOR() != second.DOMAIN_SEPARATOR());
+  }
+
+  function _assertInstanceDomain(
+    ITrampoline _instance,
+    uint256 _expectedChainId
+  ) internal view {
+    (
+      bytes1 fields,
+      string memory name,
+      string memory version,
+      uint256 chainId,
+      address verifyingContract,
+      bytes32 salt,
+      uint256[] memory extensions
+    ) = _instance.eip712Domain();
+
+    assertEq(fields, hex'0f');
+    assertEq(name, 'BYOS');
+    assertEq(version, '0.1');
+    assertEq(chainId, _expectedChainId);
+    assertEq(verifyingContract, address(_instance));
+    assertEq(salt, bytes32(0));
+    assertEq(extensions.length, 0);
+    assertEq(
+      keccak256(
+        abi.encode(
+          keccak256('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)'),
+          keccak256(bytes(name)),
+          keccak256(bytes(version)),
+          chainId,
+          verifyingContract
+        )
+      ),
+      _instance.DOMAIN_SEPARATOR()
+    );
   }
 }
