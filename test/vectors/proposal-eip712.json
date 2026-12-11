@@ -3,8 +3,8 @@
     "name": "BYOS",
     "version": "0.1",
     "chainId": 31337,
-    "verifyingContract": "0x34761DE39B90848C57b0194AA9F9490B12ee13a7",
-    "domainSeparator": "0xc012ca2540e3e5e090b8d14a9ff85bf0475c1fa379c072612c37c6202cc3ae0c"
+    "verifyingContract": "0xeA10b2938498A11894419535f4F52239979cdfaa",
+    "domainSeparator": "0xf1e5f5a773d7bf06209790e56accfe5bdbe1884916b485b7a3a244b701d3488b"
   },
   "proposalTypehash": "0xfd10247377c0b16bd7c486420becd6451e921c4672c1a73b9e113679a58767e0",
   "subSolver": {
@@ -26,8 +26,8 @@
       "orderUidHash": "0xffef5c2fe809a863cc264e489c6094c3ab99b725056b9ce1b7e3d51e69299105",
       "interactionsHash": "0x569e75fc77c1a856f6daaf9e69d8a9566ca34aa47f9133711ce065a571af0cfd",
       "structHash": "0x241100436e563e91fa56fd7ac1825ac36761bd49f57e8d347e6f4b1377be4ebf",
-      "digest": "0x044e189757cbfbaab722f1f4abfe7c256a8a5c8fb3d2f66cf0c87b8d14f24780",
-      "signature": "0x3a88db6d2ae0efd0cbe210e59fe086b3de272333b0f9227d5f63dc4e6fd23b0135c9ffccada40779f0cd6fab6be1e3ec6276c0c3bb168a6db7986561ab09e8f61c"
+      "digest": "0x8dc2e9226edd4ec86a1b46217f6a105c341e429215d067563ca35fe47c9d5382",
+      "signature": "0xe3b414633fbfb06e3e54c6d3c19dabfc641d24dac55ade626c20179b2475eb891a6023a49129baeadd6efcecde01a595a13b8dabaa7d3e7047ec81f3218b536f1c"
     },
     {
       "orderUid": "0x00000000000000000000000000000000000000000000000000000001e05fcc23807536bee418f142d19fa0d21bb0cff70000000000000007",
@@ -49,8 +49,8 @@
       "orderUidHash": "0x8d6d0ba3f7eda37c54d350c873be4be9681d10d22bafc2287f897bbf4ca378ac",
       "interactionsHash": "0x7141799e95ff18ea97dcd246c14108b6970b939ff2dc4c7313d9035378c2ebe1",
       "structHash": "0x0f8da1c4b44f65c277a75dfc62c4789a0f258bb69546213479adadab95ceb558",
-      "digest": "0xd4ed2c2ad01edd8e93009054fd8b22c6f4c6554d694f3afb68d15628d21b98d8",
-      "signature": "0x6a479f6ed09c96f64e2ce8501bb09a10bdc34c4e38fb0ef148aa7d731ea22bf466dd469fc7c13cd3902bea3515784bbc8799b5389c7220e95685656f581d36b51b"
+      "digest": "0x245f3bd21d9ae39ae78d74cb3b2c57554c3028d69ac6aa81be098d7ef01c9c88",
+      "signature": "0xa538fcb12d1de5968f3050cd1797619b5907fcad2a45262fc8dd17c074d12e0f75f08cd4b70b6627ea3c3dabfc78b945e9b568a7ddf69e85400b0a963925e7651c"
     },
     {
       "orderUid": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffe05fcc23807536bee418f142d19fa0d21bb0cff7ffffffffffffffff",
@@ -77,8 +77,8 @@
       "orderUidHash": "0x4027c45e15828a231c9b9b937f4f5b3b6738d810d0f4f3240edb0e06996be6d5",
       "interactionsHash": "0x17995225789c691016ce27549dd6a75b42ef8ce7a3250f8c98398195959a2ddf",
       "structHash": "0xff567f0685c75e2ecce6b1456b382f2b4b0dc691a6fe181e065f48a9086c87ea",
-      "digest": "0x18764c5c63dc4dd4444078a949248abded1d0058a3e531c255becbb2d49c9d57",
-      "signature": "0xd77fb1a0f8efa108e7173db406729a1812779c638b34c7b13bcd92f572020572180bc5dcfe7d15a767be8ca4f94ffa8bb0b9a4a2e4773f0c9e5e34661b790d0c1c"
+      "digest": "0xa01d3fcfec74e10e6ad79a8592e62a45a88ec778d3dc857bc0d2a26cdd564e11",
+      "signature": "0x3c7d36cb37aff86b1138289732c666f311cb1a364b2c790c295661fb22f3846b533e5ba51b68cd73adfc08b3c92c628e3bfa07b15761c5a94c7a2fa1902079731b"
     }
   ]
 }

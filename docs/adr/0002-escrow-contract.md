@@ -33,7 +33,7 @@ Two distinct roles — owner (secure wallet) and operator (service EOA) — plus
 
 ### Withdrawal semantics: all-or-nothing with cooldown
 
-See the specification for the full withdrawal and freeze semantics, including the `_update` transfer restriction table. The key design choices:
+See the specification for the full withdrawal and freeze semantics, including the transfer restriction rules. The key design choices:
 
 - **All-or-nothing** eliminates partial withdrawal edge cases and balance fragmentation. A sub-solver who wants to reduce their position does a full cycle (withdraw then re-deposit).
 - **Cooldown** prevents the withdraw-after-known-revert race.
@@ -49,7 +49,7 @@ No on-chain reserve multiplier or frozen-amount tracking. The contract is a dumb
 
 ### Deployment: immutable, deploys the Trampoline factory
 
-Simple, non-upgradeable contract. No proxy pattern. Immutability is a trust signal for sub-solvers — the code they deposit into won't change. If a v2 is needed, deploy a new contract; the cooldown-based withdrawal makes migration straightforward. The Escrow's constructor deploys the Trampoline factory, binding Escrow, factory, and EIP-712 domain into one deployment generation.
+Simple, non-upgradeable contract. No proxy pattern. Immutability is a trust signal for sub-solvers — the code they deposit into won't change. If a v2 is needed, deploy a new contract; the cooldown-based withdrawal makes migration straightforward. The Escrow's constructor deploys the Trampoline factory, binding Escrow, factory, and the instance signing domains into one deployment generation.
 
 ### No on-chain dispute mechanisms
 

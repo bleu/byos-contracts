@@ -53,7 +53,9 @@ contract GasBenchmark is Test {
   function setUp() public {
     rpcUrl = vm.envOr('MAINNET_RPC_URL', DEFAULT_RPC_URL);
     if (bytes(rpcUrl).length == 0) return;
-    vm.createSelectFork(rpcUrl);
+    uint256 forkBlock = vm.envOr('BENCHMARK_BLOCK', uint256(0));
+    if (forkBlock == 0) vm.createSelectFork(rpcUrl);
+    else vm.createSelectFork(rpcUrl, forkBlock);
 
     solver = makeAddr('byosSolver');
     (user, userKey) = makeAddrAndKey('user');

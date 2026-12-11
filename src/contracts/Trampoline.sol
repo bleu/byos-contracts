@@ -132,7 +132,7 @@ contract Trampoline is ITrampoline {
     uint256 _gasUsed = _gasBefore - gasleft();
     if (_gasUsed > _proposal.gasLimit) revert Trampoline_GasLimitExceeded(_gasUsed, _proposal.gasLimit);
 
-    emit Executed(_proposal.orderUidHash, _delta, _proposal.minBuyAmount, _proposal.quoteBuyAmount);
+    emit Executed(_proposal.orderUidHash, _delta, _proposal.minBuyAmount, _proposal.quoteBuyAmount, _gasUsed);
   }
 
   /// @inheritdoc ITrampoline

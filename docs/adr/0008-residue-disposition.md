@@ -22,8 +22,6 @@ Residue is the sub-solver's property. `claimToken`/`claimTokens` transfer the in
 
 An optional self-call lets routing sub-solvers deliver a variable ERC20 output without knowing its exact amount when signing, while preserving the Private MM's choice to leave working capital unswept. The fixed recipient and `msg.sender == address(this)` check keep the helper within the existing signed-route authority. See [ADR-0014](0014-trampoline-self-only-token-sweep.md) for the helper's rationale, alternatives, and consequences.
 
-**Specification discrepancy:** the pinned shared specification describes mandatory trade-token sweeps. That contradicts this ADR and the current implementation's reclaimable-residue model. This change adds an optional signed-route helper; reconciling the broader residue policy with the shared specification remains separate work.
-
 ### Residue and planted approvals
 
 The instance may hold tokens at rest (unconsumed sell tokens from the last settlement). Route-planted approvals from previous settlements can interact with this residue. Per-instance isolation ([ADR-0001](0001-trampoline-topology.md)) confines the exposure: the only approvals on the instance are ones the sub-solver's own routes planted, and the only tokens at risk are the sub-solver's own residue — any drain through a planted approval is self-harm, not cross-sub-solver theft. The mitigation is prompt claiming and the BYOS approve-filter (defense-in-depth, best-effort).
@@ -37,8 +35,8 @@ The instance may hold tokens at rest (unconsumed sell tokens from the last settl
 
 ## Consequences
 
-- The instance may hold tokens at rest. The security argument shifts from "approvals drain nothing because the instance is empty" to "approvals can only drain the sub-solver's own residue" (per-instance isolation). ADR-0001's allowance-hygiene section and ADR-0003's settlement-flow description must reflect this change.
+- The instance may hold tokens at rest. The security argument shifts from "approvals drain nothing because the instance is empty" to "approvals can only drain the sub-solver's own residue" (per-instance isolation).
 - `claimToken`/`claimTokens` are gated to the sub-solver. The `ResidueClaimed` event, `Trampoline_OnlySubSolver`, and `Trampoline_EthClaimFailed` errors are part of the contract surface.
 - Sub-solvers hold reclaimable property in their instance and must actively claim. Residue is at risk to route-planted approvals while unclaimed.
 - BYOS's settlement slippage line no longer includes unconsumed sell tokens; only buy-token over-delivery above the floor lands in the settlement.
-- Same-token hook orders (sellToken == buyToken) where delivery depends on returning unconsumed sell tokens to the settlement are not supported; the route must deliver buy-token output directly to the settlement.
+- The contract does not reject equal token addresses. The BYOS service rejects same-asset orders, including same-token hook orders, with `NoSameAssetOrders`.

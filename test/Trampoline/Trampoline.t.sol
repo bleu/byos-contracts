@@ -150,14 +150,30 @@ contract TrampolineTest is Test {
     uint256 delta,
     uint256 floor,
     uint256 ceiling
-  ) internal view {
+  ) internal view returns (uint256 gasUsed) {
+    return _assertExecutedFrom(address(trampoline), orderUidHash, delta, floor, ceiling);
+  }
+
+  function _assertExecutedFrom(
+    address emitter,
+    bytes32 orderUidHash,
+    uint256 delta,
+    uint256 floor,
+    uint256 ceiling
+  ) internal view returns (uint256 gasUsed) {
     Vm.Log[] memory logs = vm.getRecordedLogs();
     Vm.Log memory entry = logs[logs.length - 1];
-    assertEq(entry.emitter, address(trampoline));
+    assertEq(entry.emitter, emitter);
     assertEq(entry.topics.length, 2);
-    assertEq(entry.topics[0], keccak256('Executed(bytes32,uint256,uint256,uint256)'));
+    assertEq(entry.topics[0], keccak256('Executed(bytes32,uint256,uint256,uint256,uint256)'));
     assertEq(entry.topics[1], orderUidHash);
-    assertEq(entry.data, abi.encode(delta, floor, ceiling));
+    (uint256 actualDelta, uint256 actualFloor, uint256 actualCeiling, uint256 measuredGas) =
+      abi.decode(entry.data, (uint256, uint256, uint256, uint256));
+    assertEq(actualDelta, delta);
+    assertEq(actualFloor, floor);
+    assertEq(actualCeiling, ceiling);
+    assertGt(measuredGas, 0);
+    return measuredGas;
   }
 
   /// @dev Native output and an empty route isolate the exact measured boundary.
@@ -191,7 +207,7 @@ contract TrampolineTest is Test {
     vm.recordLogs();
     vm.prank(settlement, submitter);
     trampoline.execute(proposal, route, signature);
-    _assertExecuted(proposal.orderUidHash, 0, 0, BUY_AMOUNT);
+    assertEq(_assertExecuted(proposal.orderUidHash, 0, 0, BUY_AMOUNT), used);
   }
 
   function test_execute_gasLimit_is_signed() public {
@@ -988,10 +1004,10 @@ contract TrampolineTest is Test {
     assertFalse(trampoline.noncesUsed(proposal.nonce));
 
     sellToken.mint(address(contractTrampoline), SELL_AMOUNT);
-    vm.expectEmit(address(contractTrampoline));
-    emit ITrampoline.Executed(proposal.orderUidHash, BUY_AMOUNT, BUY_AMOUNT, BUY_AMOUNT);
+    vm.recordLogs();
     vm.prank(settlement, submitter);
     contractTrampoline.execute(proposal, route, signature);
+    _assertExecutedFrom(address(contractTrampoline), proposal.orderUidHash, BUY_AMOUNT, BUY_AMOUNT, BUY_AMOUNT);
     assertTrue(contractTrampoline.noncesUsed(proposal.nonce));
   }
 
@@ -1009,10 +1025,10 @@ contract TrampolineTest is Test {
     assertFalse(contractTrampoline.noncesUsed(proposal.nonce));
 
     sellToken.mint(address(trampoline), SELL_AMOUNT);
-    vm.expectEmit(address(trampoline));
-    emit ITrampoline.Executed(proposal.orderUidHash, BUY_AMOUNT, BUY_AMOUNT, BUY_AMOUNT);
+    vm.recordLogs();
     vm.prank(settlement, submitter);
     trampoline.execute(proposal, route, signature);
+    _assertExecutedFrom(address(trampoline), proposal.orderUidHash, BUY_AMOUNT, BUY_AMOUNT, BUY_AMOUNT);
   }
 
   function test_signature_using_current_chain_id_instead_of_frozen_chain_id_is_rejected() public {
@@ -1281,10 +1297,10 @@ contract TrampolineTest is Test {
 
     vm.expectEmit(address(trampoline));
     emit ITrampoline.TokenSwept(address(buyToken), BUY_AMOUNT + residue);
-    vm.expectEmit(address(trampoline));
-    emit ITrampoline.Executed(proposal.orderUidHash, BUY_AMOUNT + residue, BUY_AMOUNT, BUY_AMOUNT);
+    vm.recordLogs();
     vm.prank(settlement, submitter);
     trampoline.execute(proposal, route, signature);
+    _assertExecutedFrom(address(trampoline), proposal.orderUidHash, BUY_AMOUNT + residue, BUY_AMOUNT, BUY_AMOUNT);
 
     assertEq(buyToken.balanceOf(address(trampoline)), 0);
     assertEq(buyToken.balanceOf(settlement), 7 ether + BUY_AMOUNT + residue);
@@ -1430,10 +1446,10 @@ contract TrampolineTest is Test {
     signature = _sign(subSolverKey, proposal, route);
     vm.expectEmit(address(trampoline));
     emit ITrampoline.TokenSwept(address(feeToken), BUY_AMOUNT);
-    vm.expectEmit(address(trampoline));
-    emit ITrampoline.Executed(proposal.orderUidHash, netAmount, netAmount, BUY_AMOUNT);
+    vm.recordLogs();
     vm.prank(settlement, submitter);
     trampoline.execute(proposal, route, signature);
+    _assertExecutedFrom(address(trampoline), proposal.orderUidHash, netAmount, netAmount, BUY_AMOUNT);
     assertEq(feeToken.balanceOf(settlement), netAmount);
   }
 

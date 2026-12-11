@@ -1,40 +1,30 @@
 # Signed execution gas budget
 
-Status: accepted
+Status: accepted; revised to expose measured gas in `Executed`
 
 Spec: docs/shared/design-document.md#signed-execution-gas-budget
       https://bleu.github.io/byos-docs/design-document#signed-execution-gas-budget
 
 ## Context
 
-A sub-solver currently commits to route and amounts but no execution gas budget.
-Full-settlement simulation gas includes BYOS orchestration outside the signed route
-and cannot serve as a contract-level commitment.
+Full-settlement simulation gas includes BYOS work outside the signed route. It cannot be the execute-body budget. Sub-solvers must know the value that the contract checks to set their budget. The driver sets a gas limit for each settlement transaction.
 
 ## Decision
 
-Sign an execute-body budget and reject successful routes exceeding it. Measure the
-whole body through the output-floor check so signature verification, nonce storage
-and balance reads have one explicit scope. Keep gas telemetry out of `Executed`
-to avoid extra event cost on every successful execution; the signed limit is already
-in calldata, and over-budget reverts report the measured usage. This revises the
-initial decision to emit both values. The specification defines the wire schema,
-boundaries and rollout semantics.
+Check the gas after the output-floor check. Emit the measured value as `gasUsed` in `Executed`. Sub-solvers read it from simulation logs to set their budget.
+
+This replaces the earlier decision to not emit the value. The cost is 271 gas (approximately 0.10%) for each execution. See [gas analysis](../gas-analysis.md).
 
 ## Alternatives considered
 
-- Route-loop-only measurement omits variable signature and validation work.
-- Full-settlement measurement cannot be enforced from inside execute.
-- A separate gas-capped executor adds another call boundary and changes call context
-  or error handling; reserve that design for a hard forwarding-budget requirement.
+- Measure only the route loop. This does not include signature and validation gas.
+- Measure the full settlement. This includes gas outside the Trampoline and refunds.
+- Use a separate executor with a gas cap. This gives a tighter limit on failed routes, but adds a call to every execution and changes the call context.
+- Check the remaining gas around each call. This adds work to every route, including ERC-1271 verification.
+- Do not emit `gasUsed`. This saves one event word, but clients must estimate the value.
 
 ## Consequences
 
-The proposal tuple and type hash change; the `Executed` event signature is preserved.
-Immutable deployments require a new Escrow/factory/Trampoline generation, regenerated artifacts and fresh
-signatures. The factory address separates domains without a version bump.
+The `Executed` event has a new layout. Update all consumers. Use the legacy ABI to decode historical four-field events. Existing immutable contracts need a new deployment generation.
 
-The check is a success condition, not a stop at the budget. A route can exceed the
-limit before the check, and out-of-gas can prevent the custom error. It neither caps
-escrow debits nor proves BYOS supplied enough transaction gas. Penalty policy is
-unchanged. Exact gas varies with state and account/slot warmth; clients need headroom.
+The gas check is a success condition, not a gas cap. A failed route can use more gas than its budget before it reverts. The transaction still spends that gas. Collateral and penalty policy must include this risk. The penalty policy does not change.
