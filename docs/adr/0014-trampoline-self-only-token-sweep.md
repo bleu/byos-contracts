@@ -38,4 +38,4 @@ The external API and detailed transfer/event semantics are documented in [`ITram
 - Claims, other routes, and deposits between simulation and execution can change delivery. Below-floor delivery reverts; above-floor delivery below the simulated clearing amount retains the existing loose-slippage exposure for BYOS.
 - Taxed tokens may deliver less than the sweep event's amount. The settlement's actual balance growth remains authoritative; this does not introduce general support for taxed or rebasing tokens.
 - The helper must be included before signing. The proposal schema and service's transfer-in / execute wrapper are unchanged.
-- Existing immutable instances cannot acquire the helper. A new deployment generation is required; clients must resolve instances through the matching factory and sign with its domain. Changed creation bytecode changes CREATE2 address derivation.
+- Existing immutable instances cannot acquire the helper. A new deployment generation is required; clients must resolve instances through the matching factory and sign with the instance domain. Changed creation bytecode changes CREATE2 address derivation.
