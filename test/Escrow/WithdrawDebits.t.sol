@@ -54,6 +54,7 @@ contract WithdrawDebitsTest is EscrowTestBase {
       op,
       _soloSubmitters(submitter),
       COOLDOWN,
+      TRANSFER_COOLDOWN,
       makeAddr('settlement'),
       'BYOS Escrow',
       'BYOS'
