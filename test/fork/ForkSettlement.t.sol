@@ -148,7 +148,8 @@ contract ForkSettlementTest is Test {
       minBuyAmount: buyAmount,
       quoteBuyAmount: buyAmount,
       validUntil: block.timestamp + 1 hours,
-      nonce: 0
+      nonce: 0,
+      gasLimit: 1_000_000
     });
     signed.route = route;
     bytes32 digest = ProposalSigning.digest(factory.domainSeparator(), signed.data, route);

@@ -2,6 +2,28 @@
 
 Gas comparison between a Uniswap V2 settlement executed directly by GPv2Settlement vs. routed through the Trampoline sandbox, measured on a mainnet fork with `forge test`.
 
+## Measurement scope
+
+The benchmark reports complete settlement cost. The signed budget instead bounds
+pre-refund execute-body consumption from the first snapshot through the output-floor
+check. It excludes ABI decoding, the final comparison/event and external settlement
+work. `gasLimit` is the signed ceiling for that measurement, not the benchmark total.
+Gas usage and the limit are not emitted in `Executed`.
+The extra signed word, hashing and budget check change overhead; the historical
+numbers below predate gas-budget enforcement and must not size a new deployment.
+A fresh mainnet-fork run after removing the gas fields from `Executed` measured
+the following with Forge 1.4.4 (2026-12-10):
+
+| Route | Direct settlement | Through Trampoline | Overhead |
+|---|---:|---:|---:|
+| WETH → USDC sell | 217,020 | 288,929 | 71,909 |
+| USDC → native ETH sell | 208,217 | 280,695 | 72,478 |
+| USDC → WETH buy | 213,617 | 286,116 | 72,499 |
+
+These are benchmark scenarios, not universal budgets. Fork state and toolchain
+changes also affect results; differences from earlier runs do not isolate event
+savings. Re-run `test/fork/GasBenchmark.t.sol` for the intended deployment and routes.
+
 ## Overview
 
 The Trampoline adds **~89k gas (+44%)** of overhead to a single-order settlement compared to a hypothetical direct execution by Settlement. This is the cost of structural isolation: signature verification, access control, the balance-delta floor check, nonce storage, and the token transfers in and out of the sandbox.

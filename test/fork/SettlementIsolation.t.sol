@@ -146,7 +146,8 @@ contract SettlementIsolationTest is Test {
       minBuyAmount: 0,
       quoteBuyAmount: 0,
       validUntil: block.timestamp + 1 hours,
-      nonce: 0
+      nonce: 0,
+      gasLimit: 1_000_000
     });
   }
 
