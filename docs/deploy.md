@@ -87,9 +87,13 @@ Deploying a new factory does not disable old Trampolines or invalidate their out
 ## Proposal gas-budget generation
 
 The proposal tuple and EIP-712 type hash include the new gas commitment. The
-`Executed` event retains its four fields and does not report gas usage or the limit.
+`Executed` event appends measured `gasUsed` as its fifth field. Update event topics
+and decoders, retaining the four-field ABI for historical receipts. Sub-solvers
+can simulate with a generous provisional limit, read that execute-body measurement,
+and re-sign with 10% headroom rounded up. This is separate from the driver's
+whole-settlement gas estimate and transaction limit.
 Existing immutable instances cannot adopt this change. A rollout needs a new
-Escrow, factory and Trampoline generation, updated domain factory addresses,
+Escrow, factory and Trampoline generation, updated instance signing domains,
 and newly signed proposals. Drain outstanding submissions before switching;
 retain old generation configuration to reconcile historical receipts. Migrate
 collateral using the existing withdrawal/transfer procedures. No deployment or
